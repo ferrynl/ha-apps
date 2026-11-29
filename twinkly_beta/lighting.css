@@ -196,10 +196,11 @@
   #tests-house-preview .house-3d-scene { height: clamp(150px, 34dvh, 300px); margin-block: .5rem; }
 }
 @media (max-width: 760px) { #tests-house-preview { top: 0; } }
-#tests-house-preview .house-3d-ceiling { background-color: #354b6026; }
-#tests-house-preview .house-3d-lamp-button { cursor: inherit; pointer-events: none; }
+#tests-house-preview .house-3d-ceiling, .mixer-demo-house .house-3d-ceiling { background-color: #354b6026; }
+#tests-house-preview .house-3d-lamp-button, .mixer-demo-house .house-3d-lamp-button { cursor: inherit; pointer-events: none; }
 .house-test-active { box-shadow: 0 0 14px 4px var(--house-test-glow); }
-#tests-house-preview .house-3d-cutaway .house-test-active { visibility: visible; }
+#tests-house-preview .house-3d-cutaway .house-test-active,
+.mixer-demo-house .house-3d-cutaway .house-test-active { visibility: visible; }
 .house-test-active::after {
   content: ""; position: absolute; inset: 0; background: var(--house-test-fill);
   opacity: .74; pointer-events: none;
@@ -433,13 +434,25 @@
 .house-custom-width .house-led-map { height: 100%; aspect-ratio: auto; }
 .house-custom-width .hue-product-photo { object-fit: fill; }
 
-.mixer-demo-preview { display: grid; place-items: center; min-height: 9rem; margin-bottom: 1rem;
-  border-radius: .7rem; font-size: 4rem; color: var(--demo-color, #edcb81);
-  background: radial-gradient(ellipse, #313745, #11131b 72%); }
-.mixer-demo-preview.is-playing { text-shadow: 0 0 1.1em currentColor; transition: color .55s ease; }
-@media (prefers-reduced-motion: reduce) { .mixer-demo-preview.is-playing { transition: none; } }
+.mixer-demo-dialog { width: min(64rem, calc(100% - 1.5rem)); }
+.mixer-demo-house .house-3d-scene { height: clamp(220px, 48dvh, 480px); }
+.mixer-demo-house > p:empty { display: none; }
+.mixer-demo-lights { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; list-style: none; }
+.mixer-demo-lights li { display: flex; align-items: center; gap: .45rem; padding: .3rem .55rem; }
+.mixer-demo-lights li::before { content: ""; width: .65rem; height: .65rem; border-radius: 50%;
+  background: var(--house-test-fill, #7a8389); border: 1px solid #a6b2b9; }
+.mixer-demo-lights .house-test-active::after { content: none; }
 
 .house-3d-ceiling { background: #c1d4e552; border-color: #c1d4e5; }
+.house-ceiling-editor { margin-block: 1rem; }
+.house-ceiling-editor h4, .house-ceiling-editor p { margin-block: .5rem; }
+.house-ceiling-editor .lighting-controls { flex-wrap: wrap; }
+.house-ceiling-grid { position: relative; width: min(100%, 28rem); min-height: 8rem; max-height: 28rem;
+  margin-block: 1rem; box-sizing: border-box; outline: 1px solid #8ca2b9; border-radius: .25rem;
+  background-color: #26384a; background-image: linear-gradient(#8ca2b940 1px, transparent 1px),
+  linear-gradient(90deg, #8ca2b940 1px, transparent 1px); background-size: 10% 10%; cursor: crosshair; }
+.house-ceiling-grid .house-3d-lamp-button[aria-pressed=true] { border-color: var(--studio-gold); }
+.house-ceiling-grid .house-3d-light { min-width: 16px; }
 
 .house-room-map { overflow: auto; max-height: 470px; border: 1px solid var(--studio-line); border-radius: .5rem; }
 .house-room-map-grid { position: relative; min-width: 100%; background: repeating-linear-gradient(0deg, transparent 0 31px, #ffffff16 31px 32px), repeating-linear-gradient(90deg, #172330 0 31px, #ffffff16 31px 32px); }

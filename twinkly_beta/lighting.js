@@ -1131,18 +1131,23 @@
     return item;
   }
 
+  let demoCleanup = Promise.resolve();
+
   function demoShow(opener) {
+    if (!data) return;
+    const demoData = data;
     const labels = ({
-      nl: ["Demo lichtshow", "Start", "Stop", "Kies een kamer op Home met kleurlampen.", "Klaar", "De kamer heeft de kleurwissel niet bevestigd."],
-      en: ["Demo light show", "Start", "Stop", "Choose a room on Home with colour lights.", "Finished", "The room did not confirm the colour change."],
-      de: ["Demo-Lichtshow", "Start", "Stopp", "Wähle auf Home einen Raum mit Farblampen.", "Fertig", "Der Raum hat den Farbwechsel nicht bestätigt."],
-      es: ["Demostración de luces", "Iniciar", "Detener", "Elige una habitación de Inicio con luces de color.", "Finalizado", "La habitación no confirmó el cambio de color."],
-    })[el("language").value] || ["Demo light show", "Start", "Stop", "Choose a room on Home with colour lights.", "Finished", "The room did not confirm the colour change."];
+      nl: ["Demo lichtshow", "Start", "Stop", "Voeg op Home een kamer met bedienbare lampen toe.", "Klaar", "Een of meer lampen hebben de opdracht niet bevestigd."],
+      en: ["Demo light show", "Start", "Stop", "Add a room with controllable lights on Home.", "Finished", "One or more lights did not confirm the command."],
+      de: ["Demo-Lichtshow", "Start", "Stopp", "Füge auf Home einen Raum mit steuerbaren Lampen hinzu.", "Fertig", "Mindestens eine Lampe hat den Befehl nicht bestätigt."],
+      es: ["Demostración de luces", "Iniciar", "Detener", "Añade en Inicio una habitación con luces controlables.", "Finalizado", "Una o más luces no confirmaron la orden."],
+    })[el("language").value] || ["Demo light show", "Start", "Stop", "Add a room with controllable lights on Home.", "Finished", "One or more lights did not confirm the command."];
+
     function roomLights(room) {
       const members = new Set(room.members);
-      const lights = new Map(data.lights.map(light => [light.id, light]));
+      const lights = new Map(demoData.lights.map(light => [light.id, light]));
       const grouped = new Set(), claimed = new Set(), targets = [];
-      for (const [id, group] of Object.entries(data.spatial_groups || {})) {
+      for (const [id, group] of Object.entries(demoData.spatial_groups || {})) {
         if (group.provider !== "twinkly") continue;
         const [, key] = JSON.parse(id);
         if (typeof key !== "string" || !key.startsWith("twinkly:")) continue;
@@ -1158,38 +1163,64 @@
           targets.push({id, name:light.name, members:[id], target:{id}, rgb:light.capabilities.rgb});
         }
       }
-      return {targets, grouped:[...members].some(id => grouped.has(id))};
+      return targets;
     }
-    const rooms = Object.entries(data?.groups || {}).filter(([, group]) =>
-      group.kind === "room" && roomLights(group).targets.some(light => light.rgb));
+
+    function orderedLights(targets, snapshot, group) {
+      const linkedRoom = Object.keys(snapshot.room_groups || {}).find(id => snapshot.room_groups[id] === group);
+      const positions = new Map();
+      const add = (id, x) => {
+        for (const lamp of [id, ...(demoData.spatial_groups?.[id]?.members || [])]) {
+          if (!positions.has(lamp)) positions.set(lamp, x);
+        }
+      };
+      const walls = (snapshot.walls || []).filter(wall => linkedRoom === undefined || Math.floor(wall.slot / 4) === Number(linkedRoom));
+      const width = Math.max(0, ...walls.filter(wall => wall.slot % 2 === 0).map(wall => wall.dimensions?.width_m || 0));
+      const depth = Math.max(0, ...walls.filter(wall => wall.slot % 2 === 1).map(wall => wall.dimensions?.width_m || 0));
+      const ceilings = linkedRoom === undefined ? Object.values(snapshot.ceiling_lights || {}).flat() :
+        snapshot.ceiling_lights?.[linkedRoom] || [];
+      for (const [id, point] of ceilings) add(id, (point[0] / 100 - .5) * (width || depth || 4));
+      for (const wall of walls) {
+        for (const [id, point] of wall.points || []) {
+          const distance = (point[0] / 100 - .5) * (wall.dimensions?.width_m || 4);
+          const placement = wall.placement;
+          const x = placement ? placement.x_m + distance * Math.cos(placement.angle * Math.PI / 180) :
+            [distance, (width || depth || 4) / 2, -distance, -(width || depth || 4) / 2][wall.slot % 4];
+          add(id, x);
+        }
+      }
+      const location = light => positions.get(light.id) ?? Math.min(...light.members.map(id => positions.get(id) ?? Infinity));
+      return [...targets].sort((left, right) => location(left) - location(right));
+    }
+
+    const rooms = new Map(Object.entries(demoData.groups || {}).filter(([, group]) => group.kind === "room")
+      .map(([id, group]) => [id, {name:group.name, targets:roomLights(group)}]).filter(([, room]) => room.targets.length));
+    const houseKey = "";
+    const wholeHouse = roomLights({members:demoData.lights.map(light => light.id)});
+    const houseLabel = ({nl:"Hele huis",en:"Whole house",de:"Ganzes Haus",es:"Toda la casa"})[el("language").value] || "Whole house";
+    if (wholeHouse.length) rooms.set(houseKey, {name:houseLabel, targets:wholeHouse});
     const room = node("select");
     for (const [id, group] of rooms) room.add(new Option(group.name, id));
+    if (rooms.has(houseKey)) room.value = houseKey;
     const content = node("div");
-    const preview = node("div", "✦", "mixer-demo-preview");
-    preview.setAttribute("aria-hidden", "true");
+    const housePreview = node("section", "", "house-3d mixer-demo-house");
+    const preview = renderTools.demoPreview(housePreview, demoData);
     const controls = node("div", "", "lighting-controls");
     const palette = [[225,38,69], [24,170,91], [255,173,68], [100,68,238], [255,214,148]];
-    let running = false, timer, run = 0;
-    const stop = (message = "") => {
-      running = false;
-      run++;
-      clearTimeout(timer);
-      preview.classList.remove("is-playing");
-      room.disabled = false;
-      start.disabled = !rooms.length;
+    const dark = [0,0,0];
+    let running = false, cancelled = false, timer, wake;
+    const pause = ms => new Promise(resolve => {
+      wake = resolve;
+      timer = setTimeout(resolve, ms);
+    });
+    const stop = () => {
+      cancelled = true;
       end.disabled = true;
-      status.textContent = message;
+      clearTimeout(timer);
+      wake?.();
     };
-    const start = button(labels[1], () => {
-      if (running || !room.value) return;
-      running = true;
-      room.disabled = start.disabled = true;
-      end.disabled = false;
-      status.textContent = "";
-      const group = room.value;
-      const currentRun = ++run;
-      preview.classList.add("is-playing");
-      const send = async (target, action, value) => {
+    const send = async (target, action, value) => {
+      try {
         if (target.twinklyGroup) {
           const mode = action === "power" ? (value ? "on" : "off") : action;
           const result = await request("control", {group:target.twinklyGroup, action:mode,
@@ -1198,68 +1229,81 @@
         }
         const result = await api("lighting/control", {...target, action, value});
         return Object.values(result.results || {}).some(value => value === "accepted" || value === "unconfirmed");
+      } catch {
+        return false;
+      }
+    };
+    const start = button(labels[1], async () => {
+      if (running || !rooms.has(room.value)) return;
+      running = true;
+      cancelled = false;
+      room.disabled = start.disabled = true;
+      end.disabled = false;
+      status.textContent = "";
+      const group = room.value;
+      const previousRun = demoCleanup;
+      let finish;
+      demoCleanup = new Promise(resolve => { finish = resolve; });
+      let failed = false, active;
+      const off = async light => {
+        if (await send(light.target, "power", false)) preview.set([light], dark);
+        else failed = true;
       };
-      const perform = async () => {
-        const overview = await api("lighting/projects/overview").catch(() => ({walls:[]}));
-        if (currentRun !== run) return;
-        const {targets, grouped} = roomLights(data.groups[group]);
-        const colors = targets.filter(light => light.rgb);
-        const linkedRoom = Object.keys(overview.room_groups || {}).find(id => overview.room_groups[id] === group);
-        const position = new Map();
-        for (const wall of overview.walls || []) {
-          if (linkedRoom !== undefined && Math.floor(wall.slot / 4) !== Number(linkedRoom)) continue;
-          const side = wall.slot % 4;
-          for (const [id, point] of wall.points || []) {
-            const distance = (point[0] / 100 - .5) * (wall.dimensions?.width_m || 4);
-            const placement = wall.placement;
-            const x = placement ? placement.x_m + distance * Math.cos(placement.angle * Math.PI / 180) :
-              [distance, 3, -distance, -3][side];
-            for (const lamp of [id, ...(data.spatial_groups?.[id]?.members || [])]) if (!position.has(lamp)) position.set(lamp, x);
-          }
-        }
-        const location = light => position.get(light.id) ?? Math.min(...light.members.map(id => position.get(id) ?? Infinity));
-        colors.sort((left, right) => location(left) - location(right));
-        const blackout = grouped
-          ? (await Promise.allSettled(targets.map(light => send(light.target, "power", false))))
-            .some(result => result.status === "fulfilled" && result.value)
-          : await send({group}, "power", false);
-        if (!colors.length || !blackout) {
-          if (currentRun === run) stop(labels[5]);
-          return;
-        }
-        const sequence = [...colors, ...colors.slice().reverse()];
-        const step = async index => {
-          if (currentRun !== run) return;
-          try {
-            if (index > 0) await send(sequence[index - 1].target, "power", false);
-            if (currentRun !== run) return;
-            if (index === sequence.length) return stop(labels[4]);
-            const light = sequence[index], target = light.target;
-            const color = palette[index % palette.length];
-            if (!await send(target, "color", color)) throw new Error();
-            if (currentRun !== run) return;
-            if (!await send(target, "power", true)) throw new Error();
-            if (currentRun !== run) return;
-            preview.style.setProperty("--demo-color", "rgb(" + color.join(",") + ")");
+      try {
+        await previousRun;
+        const snapshot = await layout;
+        if (cancelled) return;
+        const ordered = orderedLights(rooms.get(group).targets, snapshot, group);
+        await Promise.all(ordered.map(off));
+        if (cancelled) return;
+        await pause(650);
+        const sequence = [...ordered, ...ordered.slice().reverse()];
+        for (const [index, light] of sequence.entries()) {
+          if (cancelled) break;
+          active = light;
+          const color = light.rgb ? palette[index % palette.length] : [255,244,214];
+          const painted = !light.rgb || await send(light.target, "color", color);
+          if (cancelled) break;
+          if (painted && await send(light.target, "power", true)) {
+            preview.set([light], color);
             status.textContent = light.name;
-            timer = setTimeout(() => step(index + 1), index < colors.length ? 1200 : 750);
-          } catch {
-            if (currentRun === run) stop(labels[5]);
+            if (!cancelled) await pause(index < ordered.length ? 1200 : 750);
+          } else {
+            failed = true;
           }
-        };
-        if (currentRun === run) timer = setTimeout(() => step(0), 650);
-      };
-      perform().catch(() => { if (currentRun === run) stop(labels[5]); });
+          await off(light);
+          active = undefined;
+        }
+      } catch {
+        failed = true;
+      } finally {
+        if (active) await off(active);
+        running = false;
+        room.disabled = start.disabled = false;
+        end.disabled = true;
+        status.textContent = failed ? labels[5] : cancelled ? "" : labels[4];
+        finish();
+      }
     });
-    const end = button(labels[2], () => stop());
-    const status = node("p", rooms.length ? "" : labels[3]);
+    const end = button(labels[2], stop);
+    const status = node("p", rooms.size ? "" : labels[3]);
     status.setAttribute("role", "status");
-    start.disabled = room.disabled = !rooms.length;
+    start.disabled = room.disabled = !rooms.size;
     end.disabled = true;
     controls.append(field(h(3), room), start, end);
-    content.append(preview, controls, status);
+    content.append(controls, status, housePreview);
     const dialog = openDialog(labels[0], content, opener);
-    dialog.addEventListener("close", () => stop(), {once:true});
+    dialog.classList.add("mixer-demo-dialog");
+    const layout = api("lighting/projects/overview").catch(() => ({walls:[]}));
+    async function showHouse() {
+      const selected = room.value;
+      const snapshot = await layout;
+      if (!dialog.open || selected !== room.value) return;
+      preview.render(snapshot, rooms.get(selected)?.targets || []);
+    }
+    room.onchange = showHouse;
+    showHouse();
+    dialog.addEventListener("close", () => { stop(); preview.close(); }, {once:true});
   }
 
   function renderMixer() {

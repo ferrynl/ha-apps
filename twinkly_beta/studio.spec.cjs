@@ -1372,11 +1372,13 @@ test('Home demo starts dark and follows wall positions in the chosen room', asyn
  const calls = [];
  const lamp = {id:'lamp',name:'Leeslamp',provider:'hue',status:'online',state:{},capabilities:{rgb:true,power:true}};
  await page.route('**/lighting', route => route.fulfill({json:{
-  lights:[lamp,{...lamp,id:'left',name:'Links'}],groups:{living:{name:'Woonkamer',kind:'room',members:['lamp']},
-   office:{name:'Kantoor',kind:'room',members:['lamp','left']}},scenes:{},connections:{},
+  lights:[lamp,{...lamp,id:'left',name:'Links'},{...lamp,id:'spot',name:'Plafondspot',capabilities:{power:true}}],
+  groups:{living:{name:'Woonkamer',kind:'room',members:['lamp']},
+   office:{name:'Kantoor',kind:'room',members:['lamp','left','spot']}},scenes:{},connections:{},
  }}));
  await page.route('**/lighting/projects/overview', route => route.fulfill({json:{
-  room_groups:{1:'office'},walls:[{slot:4,points:[['lamp',[80,50]],['left',[20,50]]]}],
+  room_groups:{1:'office'},walls:[{id:'wall',slot:4,points:[['lamp',[80,50]],['left',[20,50]]]}],
+  ceiling_lights:{1:[['spot',[35,50,12]]]},
  }}));
  await page.route('**/lighting/control', route => {
   calls.push(route.request().postDataJSON());
@@ -1385,16 +1387,29 @@ test('Home demo starts dark and follows wall positions in the chosen room', asyn
  await page.goto('http://127.0.0.1:8765/index.html');
  await page.getByRole('button',{name:'Demo lichtshow',exact:true}).click();
  const dialog = page.getByRole('dialog',{name:'Demo lichtshow'});
+ await expect(dialog.getByRole('combobox')).toHaveValue('');
  await dialog.getByLabel('Kamers').selectOption({label:'Kantoor'});
+ await expect(dialog.getByRole('heading',{name:'3D-weergave'})).toBeVisible();
+ const wall = dialog.locator('[data-test-light="left"]');
+ const ceiling = dialog.locator('.house-3d-ceiling [data-test-light="spot"]');
+ await expect(wall).toBeAttached();
+ await expect(ceiling).toBeAttached();
  expect(calls).toEqual([]);
  await dialog.getByRole('button',{name:'Start',exact:true}).click();
- await expect.poll(() => calls).toEqual([
-  {group:'office',action:'power',value:false},
-  {id:'left',action:'color',value:[225,38,69]},
-  {id:'left',action:'power',value:true},
+ await expect.poll(() => calls.slice(0,3).map(call => [call.id,call.action,call.value]).sort()).toEqual([
+  ['lamp','power',false], ['left','power',false], ['spot','power',false],
  ]);
+ await expect.poll(() => wall.evaluate(node => node.style.getPropertyValue('--house-test-fill'))).toBe('rgb(225,38,69)');
+ await expect(ceiling).toHaveClass(/house-test-dark/);
+ await expect(ceiling).toHaveClass(/house-test-active/);
+ await expect(ceiling).not.toHaveClass(/house-test-dark/);
+ await expect(wall).toHaveClass(/house-test-dark/);
+ expect(calls).toContainEqual({id:'spot',action:'power',value:true});
+ expect(calls.some(call => call.id === 'spot' && call.action === 'color')).toBe(false);
  await dialog.getByRole('button',{name:'Stop',exact:true}).click();
  await expect(dialog.getByRole('button',{name:'Start',exact:true})).toBeEnabled();
+ await expect(ceiling).toHaveClass(/house-test-dark/);
+ expect(calls.at(-1)).toEqual({id:'spot',action:'power',value:false});
 });
 
 test('Demo sends native group commands for linked Twinkly lights', async ({page}) => {
@@ -1515,14 +1530,18 @@ test('Mijn Huis remembers room positions on the shared plan and shows them in 3D
 
 test('Mijn Huis places and removes a ceiling light and reloads its saved position', async ({page}) => {
  const light = {id:'ceiling-light',name:'Plafondspot',provider:'hue',status:'online',state:{},capabilities:{power:true}};
+ const other = {...light,id:'ceiling-panel',name:'Plafondpaneel'};
  const wall = {id:'default',slot:0,name:'Wand',dimensions:{width_m:5,height_m:2.5},points:[]};
  const snapshot = {walls:[wall],revision:'initial',ceiling_lights:{}};
- await page.route('**/lighting', route => route.fulfill({json:{lights:[light],groups:{},scenes:{},connections:{}}}));
+ await page.route('**/lighting', route => route.fulfill({json:{lights:[light,other],groups:{},scenes:{},connections:{}}}));
  await page.route('**/lighting/projects/overview', route => route.fulfill({json:snapshot}));
  await page.route('**/lighting/projects/overview/ceiling', route => {
   const body = route.request().postDataJSON();
-  expect(body).toMatchObject({room:0,light:light.id,revision:snapshot.revision});
-  snapshot.ceiling_lights = {0:body.point ? [[light.id,body.point]] : []};
+  expect(body).toMatchObject({room:0,revision:snapshot.revision});
+  const points = new Map(snapshot.ceiling_lights[0]);
+  if (body.point) points.set(body.light,body.point);
+  else points.delete(body.light);
+  snapshot.ceiling_lights = {0:[...points]};
   snapshot.revision += 'x';
   return route.fulfill({json:snapshot});
  });
@@ -1535,12 +1554,30 @@ test('Mijn Huis places and removes a ceiling light and reloads its saved positio
  expect(await marker.evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m43)).toBeLessThan(0);
  await marker.getByRole('button',{name:'Plafondspot · Locatie'}).press('ArrowRight');
  await expect.poll(() => snapshot.ceiling_lights[0][0][1][0]).toBe(51);
+ await page.getByLabel('Plafondlamp',{exact:true}).selectOption(other.id);
+ const grid = page.getByRole('group',{name:'Plafondlampen',exact:true});
+ const bounds = await grid.boundingBox();
+ await grid.click({position:{x:bounds.width * .25,y:bounds.height * .7}});
+ await expect.poll(() => new Map(snapshot.ceiling_lights[0]).has(other.id)).toBe(true);
+ const point = new Map(snapshot.ceiling_lights[0]).get(other.id);
+ expect(point[0]).toBeCloseTo(25,0);
+ expect(point[1]).toBeCloseTo(70,0);
+ const panel = grid.getByRole('button',{name:'Plafondpaneel · Locatie'});
+ await panel.scrollIntoViewIfNeeded();
+ const from = await panel.boundingBox();
+ await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+ await page.mouse.down();
+ await page.mouse.move(from.x + from.width / 2 + 40, from.y + from.height / 2, {steps:5});
+ await page.mouse.up();
+ await expect.poll(() => new Map(snapshot.ceiling_lights[0]).get(other.id)[0]).toBeGreaterThan(30);
  await page.reload();
  await open.click();
  await page.getByLabel('Plafond tonen',{exact:true}).check();
- await expect(marker).toBeVisible();
+ await expect(marker).toHaveCount(2);
+ await grid.getByRole('button',{name:'Plafondspot · Locatie'}).click();
  await page.getByRole('button',{name:'Verwijder van plafond'}).click();
- await expect(marker).toHaveCount(0);
+ await expect(marker).toHaveCount(1);
+ await expect(marker.getByRole('button',{name:'Plafondpaneel · Locatie'})).toBeVisible();
 });
 
 test('Hue lamp cards show their Home room, assigned zones and scenes', async ({page}) => {
