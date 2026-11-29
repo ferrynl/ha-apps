@@ -736,6 +736,7 @@ class Controller:
         self.patterns = {}
         self.group_routes = {}
         self.physical_tests = {}
+        self.project_test_angles = None
         self.group_frames = {}
         self.sequence_data = (json.loads(SEQUENCES.read_text(encoding="utf-8"))
                               if SEQUENCES.exists() else {"shows": {}, "favorites": []})
@@ -951,6 +952,22 @@ class Controller:
         return indices[::-1] if points and points[0][1] > points[-1][1] else indices
 
     @staticmethod
+    def rotate_test_coordinates(coords, angle, *, segment=0, segments=1):
+        if not angle:
+            return coords
+        radians = math.radians(angle)
+        cosine, sine = math.cos(radians), math.sin(radians)
+        span = abs(cosine) + abs(sine)
+        rotated = []
+        for x, y, z in coords:
+            x = x * segments - segment - .5
+            y -= .5
+            wall_x = (x * cosine - y * sine) / span + .5
+            wall_y = (x * sine + y * cosine) / span + .5
+            rotated.append(((segment + wall_x) / segments, wall_y, z))
+        return tuple(rotated)
+
+    @staticmethod
     def physical_frame(kind, index, coords, elapsed):
         if kind == "led":
             offset = 3 * coords[int(elapsed * 8) % len(coords)]
@@ -995,6 +1012,16 @@ class Controller:
                                        for k in keys}
                     else:
                         coordinates = {k:self.group_coordinates(k,keys,mode) for k in keys}
+                        if self.project_test_angles is not None:
+                            group_angle, member_angles = await self.project_test_angles(data["group"], keys)
+                            for index, key in enumerate(keys):
+                                separate_area = group_angle is None and mode == "area"
+                                coordinates[key] = self.rotate_test_coordinates(
+                                    coordinates[key], member_angles[key] if group_angle is None else group_angle,
+                                    segment=index if separate_area else 0, segments=len(keys) if separate_area else 1,
+                                )
+                except OSError as exc:
+                    raise web.HTTPServiceUnavailable() from exc
                 except ValueError as exc:
                     if kind != "led":
                         return self.group_conflict(data["group"], kind, exc)

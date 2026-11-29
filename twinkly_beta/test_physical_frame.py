@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 from app import Controller
+from modules.lighting_projects import wall_test_angles
 
 class PhysicalFrames(unittest.TestCase):
     def test_preview_uses_the_active_rgb_step_and_expires(self):
@@ -25,6 +26,29 @@ class PhysicalFrames(unittest.TestCase):
         coords=[(0,1,0),(1,0,0)]
         self.assertEqual(Controller.physical_frame("horizontal",0,coords,0),bytes([90]*3+[0]*3))
         self.assertEqual(Controller.physical_frame("vertical",0,coords,0),bytes([0]*3+[90]*3))
+
+    def test_quarter_turn_corrects_both_physical_sweeps_without_reordering_leds(self):
+        # Raw controller coordinates for displayed bottom-left, top-left, bottom-right, top-right.
+        raw = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)]
+        coords = Controller.rotate_test_coordinates(raw, -90)
+        dark, white = bytes(3), bytes([90] * 3)
+        self.assertEqual(Controller.physical_frame("horizontal", 0, coords, 0), white + white + dark + dark)
+        self.assertEqual(Controller.physical_frame("horizontal", 0, coords, 3.9), dark + dark + white + white)
+        self.assertEqual(Controller.physical_frame("vertical", 0, coords, 0), dark + white + dark + white)
+        self.assertEqual(Controller.physical_frame("vertical", 0, coords, 3.9), white + dark + white + dark)
+        forward_x, forward_y, _ = Controller.rotate_test_coordinates(raw, 90)[0]
+        self.assertAlmostEqual(forward_x, 1)
+        self.assertAlmostEqual(forward_y, 0)
+
+    def test_saved_wall_rotation_finds_the_twinkly_group_and_member_positions(self):
+        group = '["group","twinkly:native:wall"]'
+        member = '["twinkly","one"]'
+        data = {
+            "layout": {"points": [[member, [50, 50, 20, 0, 90]]]},
+            "walls": {"north": {"points": [[group, [50, 50, 20, 0, -90]]]}},
+        }
+        self.assertEqual(wall_test_angles(data, "native:wall", ["one", "two"]), (-90, {"one": 90, "two": 0}))
+        self.assertEqual(wall_test_angles(data, "another", ["one", "two"]), (None, {"one": 90, "two": 0}))
 
     def test_led_order(self):
         self.assertEqual(Controller.physical_frame("led",0,range(2),.125),bytes([0]*3+[90]*3))
