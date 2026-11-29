@@ -1,3 +1,7 @@
+## 2.0.0-beta.77
+
+- De richtingstests en regenboog van Twinkly gebruiken de draaihoek waarmee de lamp of groep op de muur in Mijn Huis is geplaatst.
+
 ## 2.0.0-beta.76
 
 - Test Center toont het 3D-huis met de actieve testkleuren van geplaatste Twinkly-, Hue- en Govee-lampen. De testweergave volgt ook kleurwissels en dooft bij stoppen of afloop.

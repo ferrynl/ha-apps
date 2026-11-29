@@ -448,4 +448,4 @@ def install(app, store=None, controller=None, govee_key=None):
 
         app.router.add_get("/lighting/tests-preview", tests_preview)
         app.cleanup_ctx.append(lighting.music_cleanup)
-        install_projects(app, lighting)
+        controller.project_test_angles = install_projects(app, lighting)

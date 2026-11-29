@@ -14,7 +14,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .common import rgb
-from .lighting import ERRORS
+from .lighting import ERRORS, light_key
 
 LOG = logging.getLogger(__name__)
 MAX_PHOTO = 470_000
@@ -362,6 +362,18 @@ def wall_layout(data, wall_id):
     return data["layout"] if wall_id == DEFAULT_WALL else data["walls"][wall_id]
 
 
+def wall_test_angles(data, group, members):
+    group_id = light_key("group", "twinkly:" + group)
+    member_ids = {light_key("twinkly", key): key for key in members}
+    angles = {}
+    slots = plan_slots(data)
+    for wall_id in sorted(slots, key=slots.get):
+        for identifier, point in wall_layout(data, wall_id)["points"]:
+            if identifier == group_id or identifier in member_ids:
+                angles.setdefault(identifier, point[4] if len(point) > 4 else 0)
+    return angles.get(group_id), {key: angles.get(identifier, 0) for identifier, key in member_ids.items()}
+
+
 def wall_dimensions(body):
     width, height = body["width_m"], body["height_m"]
     if any(type(value) not in (int, float) or not 0.25 <= value <= 20 for value in (width, height)):
@@ -578,6 +590,9 @@ def install(app, lighting):
             return state
         async with lock:
             return await load()
+
+    async def test_angles(group, members):
+        return wall_test_angles(await current(), group, members)
 
     def response(data, wall_id, **extra):
         layout = wall_layout(data, wall_id)
@@ -923,3 +938,4 @@ def install(app, lighting):
     app.router.add_post("/lighting/projects/overview/ceiling", place_ceiling_light)
     app.cleanup_ctx.append(playback.cleanup)
     app.cleanup_ctx.append(voice_events)
+    return test_angles
