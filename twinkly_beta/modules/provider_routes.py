@@ -439,5 +439,13 @@ def install(app, store=None, controller=None, govee_key=None):
 
         app.router.add_get("/lighting/{brand:hue|govee}-test", lamp_test_status)
         app.router.add_post("/lighting/{brand:hue|govee}-test", lamp_test_control)
+
+        async def tests_preview(_request):
+            lights = controller.physical_test_preview()
+            if lamp_test.preview is not None:
+                lights[lamp_test.target] = lamp_test.preview
+            return web.json_response({"lights": lights}, headers={"Cache-Control": "no-store"})
+
+        app.router.add_get("/lighting/tests-preview", tests_preview)
         app.cleanup_ctx.append(lighting.music_cleanup)
         install_projects(app, lighting)

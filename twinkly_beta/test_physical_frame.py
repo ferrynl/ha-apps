@@ -1,7 +1,22 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from app import Controller
 
 class PhysicalFrames(unittest.TestCase):
+    def test_preview_uses_the_active_rgb_step_and_expires(self):
+        controller = SimpleNamespace(physical_frame=Controller.physical_frame, physical_tests={
+            "lamp": ("rgb", 0, [(0, 0, 0)], 10),
+            "expired": ("identify", 1, [(0, 0, 0)], 0),
+        })
+        for now, color in ((10, [255, 0, 0]), (12, [0, 255, 0]), (14, [0, 0, 255])):
+            with patch("app.time.monotonic", return_value=now):
+                self.assertEqual(Controller.physical_test_preview(controller)['["twinkly","lamp"]']["colors"], [color])
+        with patch("app.time.monotonic", return_value=15):
+            self.assertNotIn('["twinkly","expired"]', Controller.physical_test_preview(controller))
+        with patch("app.time.monotonic", return_value=25):
+            self.assertEqual(Controller.physical_test_preview(controller), {})
+
     def test_identification(self):
         for i,rgb in enumerate([(90,0,0),(0,90,0),(0,0,90),(90,90,0)]):
             self.assertEqual(Controller.physical_frame("identify",i,[(0,0,0)]*210,0),bytes(rgb)*210)

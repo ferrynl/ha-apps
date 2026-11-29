@@ -42,6 +42,54 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
  });
 }
 
+test('Test Center shows active test colors on the mounted 3D lights', async ({page}) => {
+ const native = '["group","twinkly:native:wall"]';
+ const member = '["twinkly","wall"]';
+ const hue = '["hue","bridge","ceiling"]';
+ const fixtures = [
+  {id:member,name:'Ledset',provider:'twinkly'},
+  {id:hue,name:'Plafondspot',provider:'hue'},
+ ];
+ await page.route('**/lighting', route => route.fulfill({json:{
+  lights:fixtures.map(light => ({...light,status:'online',capabilities:{},state:{}})),
+  spatial_groups:{[native]:{name:'Kerstmuur',provider:'twinkly',members:[member]}},
+  groups:{},scenes:{},connections:{},
+ }}));
+ await page.route('**/lighting/projects/overview', route => route.fulfill({json:{
+  revision:'test', walls:[{id:'default',slot:0,dimensions:{width_m:5,height_m:2.5},points:[[native,[45,40,18]]]}],
+  ceiling_lights:{0:[[hue,[50,50,12]]]},
+ }}));
+ let colors = {};
+ let reads = 0;
+ await page.route('**/lighting/tests-preview', route => {
+  reads++;
+  return route.fulfill({json:{lights:colors}});
+ });
+ await page.goto('http://127.0.0.1:8765/index.html#testcontrole');
+ const preview = page.locator('#tests-house-preview');
+ const wall = preview.locator('.house-3d-wall-interior [data-test-light]');
+ const ceiling = preview.locator('.house-3d-ceiling [data-test-light]');
+ await expect(preview.getByRole('heading',{name:'3D-testweergave'})).toBeVisible();
+ await expect(wall).toHaveAttribute('data-test-light',native);
+ await expect(ceiling).toHaveAttribute('data-test-light',hue);
+ await expect(preview.locator('.house-3d-resize,.house-3d-placement')).toHaveCount(0);
+ colors = {[member]:{colors:[[255,0,0]]},[hue]:{colors:[[0,0,255]]}};
+ const fill = locator => locator.evaluate(node => node.style.getPropertyValue('--house-test-fill'));
+ await expect.poll(() => fill(wall)).toBe('rgb(255,0,0)');
+ await expect.poll(() => fill(ceiling)).toBe('rgb(0,0,255)');
+ await expect(wall).toBeVisible();
+ await expect(ceiling).toBeVisible();
+ colors = {[member]:{colors:[[0,255,0],[0,0,0]],vertical:true}};
+ await expect.poll(() => fill(wall)).toContain('linear-gradient(to bottom');
+ await expect(ceiling).not.toHaveClass(/house-test-active/);
+ colors = {};
+ await expect(wall).not.toHaveClass(/house-test-active/);
+ await page.locator('#nav-house').click();
+ await expect(preview.locator('.house-3d')).toHaveCount(0);
+ const lastRead = reads;
+ await expect.poll(() => reads, {intervals:[450]}).toBe(lastRead);
+});
+
 test('spatial test shows the specific Join conflict', async ({page})=>{
  const id='native:wall-uid';
  const error='Join offset is missing for Muur 3. Refresh discovery and check the group mapping in Twinkly.';

@@ -1,3 +1,7 @@
+## 2.0.0-beta.76
+
+- Test Center toont het 3D-huis met de actieve testkleuren van geplaatste Twinkly-, Hue- en Govee-lampen. De testweergave volgt ook kleurwissels en dooft bij stoppen of afloop.
+
 ## 2.0.0-beta.75
 
 - Tik in de wandeditor op een geplaatste lamp om haar rood aan te zetten. Lampen zonder kleur gaan in hun eigen kleur aan. Lampen verslepen en vergroten verandert hun verlichting niet.

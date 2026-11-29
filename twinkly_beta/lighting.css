@@ -187,6 +187,25 @@
 .house-3d-light { position: absolute; transform: translate3d(-50%, -50%, -1px); }
 .house-3d-wall-interior > .house-3d-light { transform: translate3d(-50%, -50%, 1px); }
 .house-3d-light[hidden] { display: none; }
+.test-center-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.test-center-layout > * { min-width: 0; }
+#tests-house-preview { position: sticky; top: 5rem; z-index: 2; }
+#tests-house-preview .house-3d { margin: 0; }
+@media (max-width: 900px) {
+  .test-center-layout { grid-template-columns: minmax(0, 1fr); }
+  #tests-house-preview .house-3d-scene { height: clamp(150px, 34dvh, 300px); margin-block: .5rem; }
+}
+@media (max-width: 760px) { #tests-house-preview { top: 0; } }
+#tests-house-preview .house-3d-ceiling { background-color: #354b6026; }
+#tests-house-preview .house-3d-lamp-button { cursor: inherit; pointer-events: none; }
+.house-test-active { box-shadow: 0 0 14px 4px var(--house-test-glow); }
+#tests-house-preview .house-3d-cutaway .house-test-active { visibility: visible; }
+.house-test-active::after {
+  content: ""; position: absolute; inset: 0; background: var(--house-test-fill);
+  opacity: .74; pointer-events: none;
+}
+.house-test-dark { box-shadow: none; }
+.house-test-dark::after { opacity: .86; }
 .house-3d-placement { margin-block: .75rem; }
 .house-3d-placement .lighting-controls { flex-wrap: wrap; align-items: end; }
 .house-3d-placement p { margin-block: .35rem; }

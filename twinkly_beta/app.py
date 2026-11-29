@@ -1006,6 +1006,31 @@ class Controller:
             LOG.info("physical test group=%s type=%s members=%s duration=15s",data["group"],kind,keys)
             return web.json_response({"ok":True,"duration":15})
 
+    def physical_test_preview(self):
+        now = time.monotonic()
+        preview = {}
+        for key, (kind, index, coords, start) in self.physical_tests.items():
+            elapsed = now - start
+            if not coords or elapsed >= 15:
+                continue
+            if kind == "led":
+                offset = coords[int(elapsed * 8) % len(coords)] / len(coords)
+                colors = [[255, 255, 255] if i == int(offset * 12) else [0, 0, 0] for i in range(12)]
+            else:
+                count = 1 if kind in ("identify", "rgb") else min(12, len(coords))
+                ordered = coords
+                if kind in ("rainbow", "horizontal", "vertical"):
+                    axis = 1 if kind == "vertical" else 0
+                    stride = max(1, len(coords) // 48)
+                    ordered = sorted(coords[::stride], key=lambda point: point[axis])
+                sample = [ordered[round(i * (len(ordered) - 1) / max(1, count - 1))] for i in range(count)]
+                frame = self.physical_frame(kind, index, sample, elapsed)
+                colors = [[round(value * 255 / 90) for value in frame[i:i + 3]] for i in range(0, len(frame), 3)]
+            preview[json.dumps(("twinkly", key), separators=(",", ":"))] = {
+                "colors": colors, "vertical": kind == "vertical",
+            }
+        return preview
+
     async def group_layout(self, request):
         group = self.display_groups().get(request.query.get("id"))
         if not group:
