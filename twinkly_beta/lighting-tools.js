@@ -132,6 +132,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
   wallStatus.setAttribute("role", "status");
   const plan = node("section", "", "house-3d");
   plan.hidden = true;
+  const testHouse = document.getElementById("tests-house-preview");
   const openPlan = action("", () => {
     plan.hidden = !plan.hidden;
     openPlan.setAttribute("aria-expanded", String(!plan.hidden));
@@ -730,6 +731,10 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
   let ceilingLamp = "";
   let planResize;
   let planGeneration = 0;
+  let planWasHidden = true;
+  let testPreviewGeneration = 0;
+  let testPreviewTimer;
+  let testColors = {};
   let planWall;
   let planRoom = "";
   let treeRoom;
@@ -1364,13 +1369,61 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
     });
   }
 
+  const testHouseWords = {
+    nl: ["3D-testweergave", "De lampen in het huis volgen de testkleuren. Plaats een lamp in Mijn Huis om haar hier te zien."],
+    en: ["3D test preview", "The house lights follow the test colours. Place a light in My Home to see it here."],
+    de: ["3D-Testansicht", "Die Lampen im Haus zeigen die Testfarben. Platziere eine Lampe in Mein Zuhause, um sie hier zu sehen."],
+    es: ["Vista de prueba 3D", "Las luces de la casa muestran los colores de prueba. Coloca una luz en Mi casa para verla aquí."],
+  };
+
+  function paintTestHouse() {
+    for (const marker of plan.querySelectorAll("[data-test-light]")) {
+      const id = marker.dataset.testLight;
+      const members = inventory?.spatial_groups?.[id]?.members || [];
+      const previews = [id, ...members].map(key => testColors[key]).filter(Boolean);
+      const colors = previews.flatMap(preview => preview.colors);
+      if (!colors.length) {
+        marker.classList.remove("house-test-active", "house-test-dark");
+        marker.style.removeProperty("--house-test-fill");
+        marker.style.removeProperty("--house-test-glow");
+        continue;
+      }
+      const swatches = colors.map(color => "rgb(" + color.join(",") + ")");
+      const lit = colors.findIndex(color => color.some(Boolean));
+      const fill = swatches.every(color => color === swatches[0]) ? swatches[0] :
+        "linear-gradient(" + (previews.every(preview => preview.vertical) ? "to bottom" : "to right") +
+        ", " + swatches.join(", ") + ")";
+      marker.classList.add("house-test-active");
+      marker.classList.toggle("house-test-dark", lit < 0);
+      marker.style.setProperty("--house-test-fill", fill);
+      marker.style.setProperty("--house-test-glow", swatches[Math.max(0, lit)]);
+    }
+  }
+
+  async function pollTestHouse(generation) {
+    try {
+      const result = await api("lighting/tests-preview");
+      if (generation !== testPreviewGeneration) return;
+      testColors = result.lights || {};
+    } catch {
+      if (generation !== testPreviewGeneration) return;
+      testColors = {};
+    }
+    paintTestHouse();
+    testPreviewTimer = setTimeout(() => pollTestHouse(generation), 350);
+  }
+
   function planLight(light, point, pins, save, surface, wallId) {
     const [x, y, size = defaultSize, advance = 0, angle = 0, customWidth] = point;
     const item = node("span", "", "house-3d-light");
     item.dataset.wall = wallId;
     item.classList.toggle("house-custom-width", customWidth !== undefined);
-    const marker = node("button", "", "house-3d-lamp-button");
-    marker.type = "button";
+    const marker = node(save ? "button" : "span", "", "house-3d-lamp-button");
+    if (save) marker.type = "button";
+    else {
+      marker.dataset.testLight = light.id;
+      marker.setAttribute("role", "img");
+    }
     marker.setAttribute("aria-label", light.name + " · " + t(32));
     const artwork = lampArtwork(light);
     marker.append(artwork.frame);
@@ -1378,7 +1431,8 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
     handle.type = "button";
     handle.setAttribute("aria-label", h(2) + " · " + light.name);
     handle.title = h(2);
-    item.append(marker, handle);
+    item.append(marker);
+    if (save) item.append(handle);
     let placement = [x, y, size];
     const position = () => {
       const projection = wallProjection(pins);
@@ -1399,6 +1453,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       position();
     };
     surface.append(item);
+    if (!save) return position;
     const commit = values => save(light.id, [...values, advance, angle, ...(customWidth === undefined ? [] : [customWidth])]);
     for (const control of [marker, handle]) {
       const resize = control === handle;
@@ -1446,6 +1501,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
   async function renderHouse3d(snapshot, message, focusSelector = ".house-3d-placement button") {
     if (gesture) return;
     const request = ++planGeneration;
+    const preview = activePage === "tests";
     planResize?.disconnect();
     const close = action(v(1), () => {
       planResize?.disconnect();
@@ -1454,7 +1510,9 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       openPlan.focus();
     });
     const header = node("div", "", "lighting-controls");
-    header.append(node("h3", v(0)), action(v(19), () => renderHouse3d()), close);
+    const words = testHouseWords[language()] || testHouseWords.nl;
+    header.append(node("h3", preview ? words[0] : v(0)), action(v(19), () => renderHouse3d()));
+    if (!preview) header.append(close);
     const status = node("p");
     status.setAttribute("role", "status");
     plan.replaceChildren(header, status);
@@ -1469,7 +1527,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         status.textContent = v(6);
         return;
       }
-      const placement = planPlacement(snapshot, layoutWalls, updated => {
+      const placement = !preview && planPlacement(snapshot, layoutWalls, updated => {
         if (!plan.hidden) renderHouse3d(updated, v(21));
         if (!floorPlan.hidden) renderFloorPlan(updated);
       });
@@ -1487,7 +1545,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       const rooms = [...new Set([...layoutWalls.map(wall => Math.floor(wall.slot / 4)), ...Object.keys(trees).map(Number)])].sort();
       const treeModels = new Map();
       if (planRoom && !rooms.includes(Number(planRoom))) planRoom = "";
-      const visibleRooms = planRoom ? rooms.filter(room => room === Number(planRoom)) : rooms;
+      const visibleRooms = !preview && planRoom ? rooms.filter(room => room === Number(planRoom)) : rooms;
       const roomCount = visibleRooms.length;
       const visibleWalls = layoutWalls.filter(wall => visibleRooms.includes(Math.floor(wall.slot / 4)));
       const footprints = new Map(visibleRooms.map(id => [id, roomFootprint(layoutWalls, id)]));
@@ -1530,7 +1588,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         room.append(floor);
         const roomWalls = layoutWalls.filter(wall => Math.floor(wall.slot / 4) === roomId);
         const ceiling = node("div", "", "house-3d-floor house-3d-ceiling");
-        ceiling.hidden = !showCeilings;
+        ceiling.hidden = !preview && !showCeilings;
         const ceilingHeight = Math.max(0, ...roomWalls.map(wall => (wall.dimensions?.height_m ?? 160 / wallPixelsPerMeter) * wallPixelsPerMeter));
         Object.assign(ceiling.style, {width: floor.style.width, height: floor.style.height, left: floor.style.left,
           top: (160 - ceilingHeight - floorDepth / 2) + "px"});
@@ -1540,7 +1598,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         for (const [id, point] of wallPoints(snapshot.ceiling_lights?.[roomId] || [])) {
           const light = lights.get(id);
           if (light) lightPositions.push(planLight(light, point, ceilingPins,
-            (key, next) => saveCeiling(roomId, key, next), ceiling, "ceiling-" + roomId));
+            preview ? null : (key, next) => saveCeiling(roomId, key, next), ceiling, "ceiling-" + roomId));
         }
         for (const wall of roomWalls) {
           const face = node("div", "", "house-3d-wall");
@@ -1591,7 +1649,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
               }
             };
             for (const [id, point] of wallLights) {
-              lightPositions.push(planLight(lights.get(id), point, pins, save, interior, wall.id));
+              lightPositions.push(planLight(lights.get(id), point, pins, preview ? null : save, interior, wall.id));
             }
           }
           room.append(face);
@@ -1605,7 +1663,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         room.append(tree);
         world.append(room);
       }
-      if (snapshot.revision) plan.append(treePlacement({...snapshot, room_names: roomNames}, treeModels));
+      if (!preview && snapshot.revision) plan.append(treePlacement({...snapshot, room_names: roomNames}, treeModels));
       const zoom = node("input");
       const initialZoom = roomCount === 1 ? 76 : 54;
       Object.assign(zoom, {type: "range", min: 35, max: 125, value: camera.zoom ?? initialZoom});
@@ -1650,7 +1708,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         camera.yaw += offset[0]; camera.pitch += offset[1]; rotate();
       };
       const controls = node("div", "", "lighting-controls");
-      if (rooms.length > 1) {
+      if (rooms.length > 1 && !preview) {
         const roomFilter = dropdown([["", v(17)], ...rooms.map(room => [String(room), roomLabel(room, roomNames)])], planRoom);
         roomFilter.onchange = () => {
           planRoom = roomFilter.value;
@@ -1677,7 +1735,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         for (const ceiling of ceilings) ceiling.hidden = !showCeilings;
         positionLights();
       };
-      controls.append(field(({nl:"Plafond tonen",en:"Show ceiling",de:"Decke anzeigen",es:"Mostrar techo"})[language()] || "Show ceiling", ceilingToggle));
+      if (!preview) controls.append(field(({nl:"Plafond tonen",en:"Show ceiling",de:"Decke anzeigen",es:"Mostrar techo"})[language()] || "Show ceiling", ceilingToggle));
       const viewLabels = ({
         nl: ["Bovenaanzicht", "Wanden automatisch uitlijnen"],
         en: ["Top view", "Automatically align walls"],
@@ -1688,7 +1746,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         Object.assign(camera, {yaw: 0, pitch: -90});
         rotate();
       }));
-      if (layoutWalls.some(wall => wall.placement)) {
+      if (!preview && layoutWalls.some(wall => wall.placement)) {
         const automatic = Object.assign(node("input"), {type: "checkbox", checked: alignWalls});
         automatic.onchange = () => {
           alignWalls = automatic.checked;
@@ -1699,10 +1757,10 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       }
       controls.append(action(v(4), () => { camera.yaw -= 30; rotate(); }), action(v(5), () => { camera.yaw += 30; rotate(); }),
         field(v(3), zoom), action(v(18), resetView));
-      status.textContent = [message, v(2), planEdit(0), !visibleTrees.length && !layoutWalls.some(wall => wall.photo_version || wall.dimensions) && v(6)].filter(Boolean).join(" ");
+      status.textContent = preview ? words[1] : [message, v(2), planEdit(0), !visibleTrees.length && !layoutWalls.some(wall => wall.photo_version || wall.dimensions) && v(6)].filter(Boolean).join(" ");
       plan.append(controls, scene);
       const ceilingRooms = visibleRooms.filter(id => layoutWalls.some(wall => Math.floor(wall.slot / 4) === id));
-      if (snapshot.revision && ceilingRooms.length && lights.size) {
+      if (!preview && snapshot.revision && ceilingRooms.length && lights.size) {
         const words = ({
           nl:["Plafondlampen", "Kamer voor plafondlamp", "Plafondlamp", "Plaats op plafond", "Verwijder van plafond"],
           en:["Ceiling lights", "Room for ceiling light", "Ceiling light", "Place on ceiling", "Remove from ceiling"],
@@ -1736,6 +1794,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       else rotate();
       planResize = new ResizeObserver(rotate);
       planResize.observe(scene);
+      if (preview) paintTestHouse();
       if (message && focusSelector) plan.querySelector(focusSelector)?.focus();
     } catch {
       if (request === planGeneration && !plan.hidden) status.textContent = msg(1);
@@ -2229,7 +2288,24 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
   return (page, data) => {
     const visible = page === "shows" || page === "house";
     const opening = visible && page !== activePage;
+    const previous = activePage;
     activePage = page;
+    if (page === "tests" && previous !== "tests") {
+      planWasHidden = plan.hidden;
+      plan.hidden = false;
+      testHouse.append(plan);
+      renderHouse3d();
+      pollTestHouse(++testPreviewGeneration);
+    } else if (previous === "tests" && page !== "tests") {
+      testPreviewGeneration++;
+      clearTimeout(testPreviewTimer);
+      testColors = {};
+      planGeneration++;
+      planResize?.disconnect();
+      openPlan.after(plan);
+      plan.hidden = planWasHidden;
+      if (page === "house" && !plan.hidden) renderHouse3d();
+    }
     mount.hidden = page !== "shows";
     document.getElementById("nav-shows").textContent = showText()[0];
     house.hidden = page !== "house";
@@ -2244,7 +2320,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
     if (!visible) {
       clearInterval(timer);
       timer = undefined;
-      return;
+      if (page !== "tests") return;
     }
     if (opening) {
       if (page === "shows") refreshShowPlayers();
@@ -2260,6 +2336,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         light.has_product_image, light.has_catalog_image, hueProductImageRevisions.get(hueProductImagePath(light))])]);
     if (signature !== nextSignature) {
       signature = nextSignature;
+      if (page === "tests") renderHouse3d();
       if (initialized) {
         renderShows();
         renderSpatial();
@@ -2268,6 +2345,9 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         updatePlaybackStatus();
       }
     }
-    if (page === "house") refreshEffectButtons?.();
+    if (page === "house") {
+      if (opening && !plan.hidden && previous !== "tests") renderHouse3d();
+      refreshEffectButtons?.();
+    }
   };
 };

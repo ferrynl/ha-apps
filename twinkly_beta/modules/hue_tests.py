@@ -5,7 +5,7 @@ import math
 
 from aiohttp import ClientError, web
 
-from .hue import xy_color
+from .hue import scene_preview_color, xy_color
 
 
 LOG = logging.getLogger(__name__)
@@ -105,12 +105,14 @@ class LampTest:
         self.target = None
         self.test = None
         self.result = None
+        self.preview = None
 
     def status(self):
         return {"id": self.target, "test": self.test, "result": self.result}
 
     def start(self, target, test, send, read, changes, restore):
         self.target, self.test, self.result = target, test, "running"
+        self.preview = None
         self.wakeup = asyncio.Event()
         self.task = asyncio.create_task(self.run(send, read, changes, restore))
 
@@ -118,10 +120,17 @@ class LampTest:
         result = "restored"
         try:
             async with asyncio.timeout(15):
-                for change in changes:
+                for index, change in enumerate(changes):
                     if self.wakeup.is_set():
                         break
                     await send(change)
+                    if change.get("on", {}).get("on") is False:
+                        color = [0, 0, 0]
+                    elif self.test in COLORS:
+                        color = COLORS[self.test][index]
+                    else:
+                        color = scene_preview_color(change) or [240, 229, 213]
+                    self.preview = {"colors": [color]}
                     try:
                         await asyncio.wait_for(self.wakeup.wait(), timeout=1.5)
                     except TimeoutError:
@@ -130,6 +139,7 @@ class LampTest:
         except ERRORS:
             result = "failed"
         finally:
+            self.preview = None
             try:
                 await send(restore)
             except ERRORS:
