@@ -193,12 +193,13 @@
 #tests-house-preview .house-3d { margin: 0; }
 @media (max-width: 900px) {
   .test-center-layout { grid-template-columns: minmax(0, 1fr); }
-  #tests-house-preview { top: 0; }
   #tests-house-preview .house-3d-scene { height: clamp(150px, 34dvh, 300px); margin-block: .5rem; }
 }
+@media (max-width: 760px) { #tests-house-preview { top: 0; } }
 #tests-house-preview .house-3d-ceiling { background-color: #354b6026; }
 #tests-house-preview .house-3d-lamp-button { cursor: inherit; pointer-events: none; }
 .house-test-active { box-shadow: 0 0 14px 4px var(--house-test-glow); }
+#tests-house-preview .house-3d-cutaway .house-test-active { visibility: visible; }
 .house-test-active::after {
   content: ""; position: absolute; inset: 0; background: var(--house-test-fill);
   opacity: .74; pointer-events: none;

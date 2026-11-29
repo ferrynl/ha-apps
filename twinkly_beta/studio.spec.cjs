@@ -77,6 +77,8 @@ test('Test Center shows active test colors on the mounted 3D lights', async ({pa
  const fill = locator => locator.evaluate(node => node.style.getPropertyValue('--house-test-fill'));
  await expect.poll(() => fill(wall)).toBe('rgb(255,0,0)');
  await expect.poll(() => fill(ceiling)).toBe('rgb(0,0,255)');
+ await expect(wall).toBeVisible();
+ await expect(ceiling).toBeVisible();
  colors = {[member]:{colors:[[0,255,0],[0,0,0]],vertical:true}};
  await expect.poll(() => fill(wall)).toContain('linear-gradient(to bottom');
  await expect(ceiling).not.toHaveClass(/house-test-active/);
