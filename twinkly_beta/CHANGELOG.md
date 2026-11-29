@@ -1,3 +1,8 @@
+## 2.0.0-beta.78
+
+- Plaats, verplaats en schaal plafondlampen op een plafondplattegrond per kamer. De opgeslagen posities zijn ook zichtbaar in 3D.
+- De demolichtshow toont het 3D-huis met de kleur en aan-uitstand van de lampen die aan de show meedoen. Kies het hele huis of één kamer. Ook lampen zonder kleurfunctie doen mee.
+
 ## 2.0.0-beta.77
 
 - De richtingstests en regenboog van Twinkly gebruiken de draaihoek waarmee de lamp of groep op de muur in Mijn Huis is geplaatst.
