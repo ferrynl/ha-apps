@@ -1,3 +1,19 @@
+## 0.70.56
+
+- Voeg een afzonderlijke Security Center-sectie toe aan het Health Center, met controle van beheerders, sessies, mislukte inlogpogingen en databasebestandsrechten.
+- Voeg dagelijkse beveiligingsaudits toe met Gitleaks, OWASP ZAP, SBOM en bestaande CVE-controles.
+- Externe HTTPS-certificaatstatus blijft onbekend totdat deze daadwerkelijk is gecontroleerd.
+
+## 0.70.55
+
+- Controleer Britse pence (GBX) in het Health Center via de onderliggende GBP-wisselkoers; voorkom onterechte ontbrekende-valutameldingen.
+- Toon bij afwijkende rendementen het percentage, de kostprijs en de actuele waarde voor onderzoek zonder financiële boekingen te wijzigen.
+
+## 0.70.54
+
+- Beveiligingsupdate voor zlib1g (CVE-2026-85091); de Docker-build vereist de gerepareerde Debian-versie.
+- Voeg een afzonderlijke live Yahoo Finance-controle toe voor MNST, RYA.IR en NEM.DE.
+
 ## 0.70.53
 
 - Bereken maandrendementen voor Londen en pence-noteringen uit dagelijkse slotkoersen. Dit corrigeert de extreme uitschieters bij III.L.
