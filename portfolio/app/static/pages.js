@@ -38,7 +38,7 @@ document.querySelector('[data-route="transacties"]').after(transactionNav);
 for(const [route,title] of [['transacties-dividend',ui('Dividend')],['transacties-omzettingen',ui('Splitsingen en omzettingen')]]){
  const link=document.createElement('a');link.href='#'+route;link.dataset.route=route;link.textContent=title;transactionNav.append(link);
 }
-const pageNames={'health-center':ui('Health Center'),'over-ons':ui('Over ons'),'import-voorbeeld':ui('Importvoorbeeld'),feedback:ui('Wensen & bugs'),account:ui('Mijn account'),'import-api':ui('API-instellingen'),aandeel:ui('Aandeel'),sector:ui('Sectoroverzicht'),'stijgers-dalers':ui('Stijgers en dalers'),transacties:ui('Transacties'),'import-beoordeling':ui('Te beoordelen'),'import-koppelingen':ui('Aandelenkoppelingen'),home:ui('Home'),aandelen:ui('Aandelen'),dividend:ui('Dividend'),rapporten:ui('Rapporten'),instellingen:ui('Instellingen'),imports:ui('Imports'),logs:ui('Logs'),valuta:ui('Valuta')};
+const pageNames={'security-center':ui('Security Center'),'health-center':ui('Health Center'),'over-ons':ui('Over ons'),'import-voorbeeld':ui('Importvoorbeeld'),feedback:ui('Wensen & bugs'),account:ui('Mijn account'),'import-api':ui('API-instellingen'),aandeel:ui('Aandeel'),sector:ui('Sectoroverzicht'),'stijgers-dalers':ui('Stijgers en dalers'),transacties:ui('Transacties'),'import-beoordeling':ui('Te beoordelen'),'import-koppelingen':ui('Aandelenkoppelingen'),home:ui('Home'),aandelen:ui('Aandelen'),dividend:ui('Dividend'),rapporten:ui('Rapporten'),instellingen:ui('Instellingen'),imports:ui('Imports'),logs:ui('Logs'),valuta:ui('Valuta')};
 for(const a of [...settingsNav.querySelectorAll('a'),...importNav.querySelectorAll('a'),...transactionNav.querySelectorAll('a')])pageNames[a.dataset.route]=a.textContent;
 for(const [key,title] of reportDefinitions)pageNames['rapporten-'+key]=title;
 function closeMenu(){document.body.removeAttribute('data-menu-open');$('sidebar').inert=window.matchMedia('(max-width:850px)').matches&&!document.body.classList.contains('locked');$('nav-overlay').hidden=true;$('menu-toggle').setAttribute('aria-expanded','false');$('menu-toggle').setAttribute('aria-label',ui('Menu openen'));}
@@ -46,8 +46,9 @@ function showPage(){
  closeAllPopups();
  let requested=location.hash.slice(1).split('?')[0];if(requested==='tmx-omboeken')requested='instellingen-koersbeheer';if(requested==='instellingen-export')requested='import-export';if(requested==='instellingen')requested='instellingen-dashboard';let page=Object.hasOwn(pageNames,requested)?requested:'home';
  if((page.startsWith('instellingen-')||page.startsWith('import-')||page==='instellingen'||page==='imports'||page==='import-koppelingen'||page==='import-beoordeling'||page==='import-api')&&accessSession?.user?.role!=='admin')page='home';
- if(page==='health-center'&&accessSession?.user?.role!=='admin')page='home';
+ if((page==='health-center'||page==='security-center')&&accessSession?.user?.role!=='admin')page='home';
  document.querySelector('[data-route=health-center]').hidden=accessSession?.user?.role!=='admin';
+ document.querySelector('[data-route=security-center]').hidden=accessSession?.user?.role!=='admin';
  if(page==='logs'&&(accessSession?.user?.role!=='admin'||!accessSession?.enabled))page='home';
  const isSettings=page.startsWith('instellingen-')||page==='logs'||page==='valuta';settingsNav.hidden=!isSettings;document.querySelector('[data-route=instellingen]').setAttribute('aria-expanded',String(isSettings));
  const isTransactions=page==='transacties'||page.startsWith('transacties-');transactionNav.hidden=!isTransactions;document.querySelector('[data-route=transacties]').setAttribute('aria-expanded',String(isTransactions));
@@ -83,7 +84,7 @@ function showPage(){
    delete image.dataset.logoSrc;
   }
  }
- $('broker-filter-control').hidden=page==='health-center'||page==='account'||page==='over-ons'||page==='instellingen-taken'||page==='instellingen-statistieken'||page==='instellingen-opschonen';
+ $('broker-filter-control').hidden=page==='health-center'||page==='security-center'||page==='account'||page==='over-ons'||page==='instellingen-taken'||page==='instellingen-statistieken'||page==='instellingen-opschonen';
  updateExportLinks();
  $('page-title').textContent=pageNames[page];document.title=pageNames[page]+' · Home Invest';closeMenu();
  if(isTransactions){configureTransactionPage(page);if(state)loadTransactions();}
@@ -95,7 +96,8 @@ function showPage(){
  if(page==='home'&&state){renderHomeDashboard();requestAnimationFrame(draw);}
  if(isReport&&state)renderReports();
  if((page==='imports'||page==='import-geschiedenis'||brokerPage)&&state&&accessSession?.user?.role==='admin')loadImportHistory().catch(showImportHistoryError);
- if(page==='health-center')loadHealthCenter();
+ if(page==='health-center'||page==='security-center')loadHealthCenter();
+ if(page==='security-center')loadSecurityAudits();
  if(page==='feedback')loadFeedback();
  if(page==='logs')loadLogs().catch(error=>{$('logs-feedback').textContent=error.message;});
  if(page==='import-koppelingen')loadImportMappings();
@@ -168,11 +170,13 @@ bindTransactions();bindHomeDashboard();bindImportIssues();bindImportMappings();b
 setInterval(()=>{if(!document.hidden&&accessSession?.user)load();},120000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&accessSession?.user)load();});
 
-let healthRequest=0;
+let healthRequest=0,securityAuditRequest=0;
+let securityCves=null;
 const healthTechnicalKeys=new Set(['database','storage','authentication','passkeys','backup']); 
 const healthSecurityKeys=new Set(['security_admins','security_sessions','security_login_failures','security_database_permissions','security_external_https']);
 const healthLabels={
- security_admins:ui('Admin'),security_sessions:'Active sessions',security_login_failures:'Failed logins (24h)',security_database_permissions:'Database permissions',security_external_https:'External HTTPS',
+ 'check.yml':'Trivy / pip-audit','codeql.yml':'CodeQL','security-audit.yml':'Gitleaks / OWASP ZAP / SBOM','passkey-tests.yml':ui('Passkeys'),
+ security_admins:ui('Admin'),security_sessions:ui('Actieve sessies'),security_login_failures:ui('Mislukte inlogpogingen (24 uur)'),security_database_permissions:ui('Databasebestandsrechten'),security_external_https:ui('Extern HTTPS-certificaat'),
  database:ui('Database'),storage:ui('Opslagruimte'),authentication:ui('Gebruikersbeveiliging'),
  passkeys:ui('Passkeys'),backup:ui('Back-ups'),missing_quotes:ui('Ontbrekende koersen'),
  stale_quotes:ui('Verouderde koersen'),duplicate_trades:ui('Mogelijke dubbele transacties'),
@@ -181,9 +185,10 @@ const healthLabels={
  invalid_dividends:ui('Afwijkende dividenden'),invalid_trades:ui('Ongeldige transacties')
 };
 function clearHealthCenter(){
- healthRequest++;
+ healthRequest++;securityAuditRequest++;securityCves=null;
+ $('security-cve-results').replaceChildren();$('security-certificate').replaceChildren();$('security-cve-filters').hidden=true;
  $('health-technical').replaceChildren();$('health-financial').replaceChildren();$('health-security').replaceChildren();
- $('health-status').textContent='';$('health-summary').textContent='';
+ $('health-status').textContent='';$('health-summary').textContent='';$('security-center-status').textContent='';$('security-audit-results').replaceChildren();
  $('health-count').hidden=true;$('health-technical-count').textContent='';
  $('health-financial-count').textContent='';$('health-security-count').textContent='';$('health-action-status').textContent='';
  $('health-indicator').className='health-indicator health-unknown';
@@ -193,7 +198,8 @@ function healthCheckDescription(item){
  if(item.key==='database')return ui('Schema')+': '+item.detail;
  if(item.key==='storage')return ui('Vrije ruimte')+': '+item.detail;
  if(item.key==='backup')return item.detail?ui('Laatste back-up')+': '+item.detail:ui('Geen back-up gevonden');
- if(healthSecurityKeys.has(item.key))return item.detail||ui('Onbekend');
+ if(item.key==='security_external_https')return item.detail||ui('Onbekend');
+ if(healthSecurityKeys.has(item.key)||item.key.endsWith('.yml'))return item.detail||ui('Onbekend');
  if(item.key==='passkeys')return ui('Aantal')+': '+item.detail;
  if(item.key==='authentication')return item.status==='ok'?ui('Ingeschakeld'):ui('Controle nodig');
  return ui('Meldingen')+': '+(item.detail||'0');
@@ -220,25 +226,27 @@ function healthCheckElement(item){
 }
 async function loadHealthCenter(){
  const request=++healthRequest;
- $('health-summary').textContent=ui('Controles laden…');
+ $('health-summary').textContent=ui('Controles laden…');$('security-center-status').textContent=ui('Controles laden…');
  $('health-status').textContent='';
- $('health-refresh').disabled=true;
+ $('health-refresh').disabled=true;$('security-refresh').disabled=true;
  try{
   const response=await apiFetch('api/health-center');
   if(!response.ok)throw Error('HTTP '+response.status);
   const data=await response.json();
   if(request!==healthRequest||accessSession?.user?.role!=='admin')return;
   $('health-technical').replaceChildren();$('health-financial').replaceChildren();$('health-security').replaceChildren();
-  const issues=data.checks.filter(item=>item.status==='warning'||item.status==='error').length;
-  const unknown=data.checks.filter(item=>item.status!=='ok'&&item.status!=='warning'&&item.status!=='error').length;
-  const overall=data.checks.some(item=>item.status==='error')?'error':issues?'warning':unknown?'unknown':'ok';
+  const healthChecks=data.checks.filter(item=>!healthSecurityKeys.has(item.key));
+  const issues=healthChecks.filter(item=>item.status==='warning'||item.status==='error').length;
+  const unknown=healthChecks.filter(item=>item.status!=='ok'&&item.status!=='warning'&&item.status!=='error').length;
+  const overall=healthChecks.some(item=>item.status==='error')?'error':issues?'warning':unknown?'unknown':'ok';
   $('health-indicator').className='health-indicator health-'+overall;
   $('health-summary').textContent=overall==='ok'?ui('Alles in orde'):issues?String(issues)+' '+ui('aandachtspunten'):ui('Controle onvolledig');
   $('health-status').textContent=ui('Laatst gecontroleerd')+': '+new Date(data.checked_at).toLocaleString();
   $('health-count').hidden=false;
-  $('health-count').textContent=String(data.checks.length)+' '+ui('controles');
+  $('health-count').textContent=String(healthChecks.length)+' '+ui('controles');
   let technical=0,financial=0,security=0;
   for(const item of data.checks){
+   if(item.key==='security_external_https')continue;
    const isTechnical=healthTechnicalKeys.has(item.key);
    const isSecurity=healthSecurityKeys.has(item.key);
    $(isSecurity?'health-security':isTechnical?'health-technical':'health-financial').append(healthCheckElement(item));
@@ -247,15 +255,58 @@ async function loadHealthCenter(){
   $('health-technical-count').textContent=String(technical)+' '+ui('controles');
   $('health-financial-count').textContent=String(financial)+' '+ui('controles');
   $('health-security-count').textContent=String(security)+' '+ui('controles');
+  $('security-center-status').textContent=ui('Laatst gecontroleerd')+': '+new Date(data.checked_at).toLocaleString();
  }catch(error){
   if(request===healthRequest){
    $('health-indicator').className='health-indicator health-error';
    $('health-summary').textContent=ui('Controle mislukt');
-   $('health-status').textContent=error.message;
+   $('health-status').textContent=error.message;$('security-center-status').textContent=ui('Controle mislukt')+': '+error.message;
   }
- }finally{if(request===healthRequest)$('health-refresh').disabled=false;}
+ }finally{if(request===healthRequest){$('health-refresh').disabled=false;$('security-refresh').disabled=false;}}
 }
 $('health-refresh').addEventListener('click',loadHealthCenter);
+$('security-refresh').addEventListener('click',()=>{loadHealthCenter();loadSecurityAudits();});
+function renderSecurityCves(){
+ const target=$('security-cve-results');target.replaceChildren();
+ if(!securityCves)return;
+ const all=securityCves.items||[];
+ const query=$('security-cve-search').value.trim().toLowerCase();
+ const severity=$('security-cve-severity').value;
+ const image=$('security-cve-image').value;
+ const patch=$('security-cve-patch').checked;
+ const matches=all.filter(row=>(!severity||row.severity===severity)&&(!image||row.image===image)&&(!patch||row.fixed)&&(!query||[row.id,row.package,row.installed,row.fixed].join(' ').toLowerCase().includes(query)));
+ const counts=document.createElement('p');counts.textContent=ui('Totaal')+': '+securityCves.count+' · '+ui('Resultaten in beeld')+': '+matches.length+' / '+all.length;target.append(counts);
+ for(const level of ['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN']){
+  const rows=all.filter(row=>row.severity===level);const card=healthCheckElement({key:level,status:rows.length?(level==='CRITICAL'||level==='HIGH'?'error':level==='UNKNOWN'?'unknown':'warning'):'ok',detail:String(rows.length)});
+  target.append(card);
+ }
+ for(const row of matches){
+  const card=healthCheckElement({key:row.id,status:row.severity==='CRITICAL'||row.severity==='HIGH'?'error':row.severity==='UNKNOWN'?'unknown':'warning',detail:[row.image,row.severity,row.package,row.installed].join(' · '),examples:[row.fixed||ui('Onbekend')]});
+  target.append(card);
+ }
+ if(!matches.length){const empty=document.createElement('p');empty.textContent=ui('Geen meldingen voor deze filters.');target.append(empty);}
+}
+for(const id of ['security-cve-search','security-cve-severity','security-cve-image','security-cve-patch'])$(id).addEventListener('input',renderSecurityCves);
+async function loadSecurityAudits(){
+ const request=++securityAuditRequest;
+ const target=$('security-audit-results');target.replaceChildren();
+ $('security-certificate').replaceChildren();$('security-cve-results').replaceChildren();$('security-cve-filters').hidden=true;securityCves=null;
+ try{
+  const response=await apiFetch('api/security-audits');if(!response.ok)throw Error('HTTP '+response.status);
+  const data=await response.json();if(request!==securityAuditRequest||accessSession?.user?.role!=='admin')return;
+  const cert=data.certificate||{key:'security_external_https',status:'unknown',detail:''};
+  if(cert.expires_at)cert.examples=[cert.tls,new Date(cert.expires_at).toLocaleString(appLocale()),String(cert.days)+' d'];
+  $('security-certificate').append(healthCheckElement(cert));
+  if(data.cves){
+   securityCves=data.cves;$('security-cve-filters').hidden=false;renderSecurityCves();
+  }else $('security-cve-results').append(healthCheckElement({key:'CVE',status:'unknown',detail:ui('Onbekend')}));
+  for(const item of data.checks){
+   const card=healthCheckElement(item);const link=document.createElement('a');
+   link.href='https://github.com/ferrynl/ha-invest/actions/runs/'+item.run_id;link.target='_blank';link.rel='noopener noreferrer';link.textContent='GitHub Actions';card.append(link);target.append(card);
+  }
+  if(!data.checks.length)target.append(healthCheckElement({key:'GitHub Actions',status:'unknown',detail:ui('Onbekend')}));
+ }catch{if(request===securityAuditRequest){target.textContent=ui('Controle mislukt');$('security-certificate').append(healthCheckElement({key:'security_external_https',status:'unknown',detail:''}));$('security-cve-results').textContent=ui('Onbekend');}}
+}
 
 async function healthAction(action){
  const request=healthRequest;

@@ -1,3 +1,13 @@
+## 0.70.58
+
+- Toon het externe HTTPS-certificaat eenmaal, met leesbare verloopdatum.
+- Ontdubbel CVE-bevindingen per container, pakket en versie; behoud alle bevindingen en voeg filters op ernst, container, zoekterm en beschikbare patch toe.
+
+## 0.70.57
+
+- Geef Security Center een eigen menu-item en pagina met schildicoon, lokale controles en vernieuwknop.
+- Voeg directe links toe naar GitHub-scans voor CodeQL, Trivy, pip-audit, Gitleaks, OWASP ZAP, SBOM en passkeys. Externe resultaten worden nog niet automatisch in de app geïmporteerd.
+
 ## 0.70.56
 
 - Voeg een afzonderlijke Security Center-sectie toe aan het Health Center, met controle van beheerders, sessies, mislukte inlogpogingen en databasebestandsrechten.
