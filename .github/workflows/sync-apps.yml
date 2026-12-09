@@ -1,5 +1,5 @@
 # A change to this workflow file triggers a sync immediately after an upstream release.
-# Trigger sync for HA-Bandwidth v0.27.0 after main validation.
+# Synchronize published releases, including Home Invest and HA-Bandwidth security updates.
 name: Synchroniseer Home Assistant-apps
 on:
   push:
@@ -21,11 +21,21 @@ jobs:
           ref: main
       - name: Synchroniseer de installatiemappen en handleidingen
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sync_app() {
             local repo="$1" folder="$2"
-            git clone --depth 1 "https://github.com/ferrynl/$repo.git" "$RUNNER_TEMP/$repo"
+            if [[ "$repo" == ha-invest || "$repo" == ha-bandwidth ]]; then
+              local tag
+              tag=$(gh api "repos/ferrynl/$repo/releases/latest" --jq .tag_name)
+              test -n "$tag"
+              git clone --depth 1 --branch "$tag" "https://github.com/ferrynl/$repo.git" "$RUNNER_TEMP/$repo"
+              test "$(sed -n 's/^version: "\(.*\)"$/\1/p' "$RUNNER_TEMP/$repo/$folder/config.yaml")" = "${tag#v}"
+            else
+              git clone --depth 1 "https://github.com/ferrynl/$repo.git" "$RUNNER_TEMP/$repo"
+            fi
             test -s "$RUNNER_TEMP/$repo/$folder/config.yaml"
             test -s "$RUNNER_TEMP/$repo/$folder/Dockerfile"
             mkdir -p "$folder"
