@@ -1,3 +1,19 @@
+## 0.70.61
+
+- Gebruik de gedeelde Security Center-kern voor CVE-normalisatie en het auditrapport.
+- Behoud de bestaande beveiligingscontroles; de centrale interface is nog in ontwikkeling.
+
+## 0.70.60
+
+- Bouw beide containers opnieuw met actuele basisimages en beveiligingsupdates, zonder Docker-buildcache.
+- Verwijder uitsluitend optionele ongebruikte systeempakketten wanneer APT bevestigt dat geen andere pakketten worden verwijderd.
+- Toon exacte CVE-totalen en hoog/kritieke pakketten in de CI-log voor vergelijking; bestaande beveiligingsgates blijven actief.
+
+## 0.70.59
+
+- Migreer de portfolio-container naar Debian 13 en installeer beschikbare beveiligingsupdates; controleer minimale herstelde versies voor zlib en SQLite.
+- Groepeer CVE-meldingen per uniek nummer en vermeld per getroffen pakket of een herstelversie bekend is.
+
 ## 0.70.58
 
 - Toon het externe HTTPS-certificaat eenmaal, met leesbare verloopdatum.
