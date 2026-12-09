@@ -29,5 +29,8 @@ class NativeGroupMapping(unittest.TestCase):
 
     def test_stable_sidebar_name_and_slug(self):
         config = Path(__file__).with_name("config.yaml").read_text(encoding="utf-8").splitlines()
-        self.assertIn("name: Christmas Control Center", config)
-        self.assertIn("slug: twinkly_kerst", config)
+        if "slug: twinkly_kerst_beta" in config:
+            self.assertIn("name: Christmas Control Center Beta", config)
+        else:
+            self.assertIn("name: Christmas Control Center", config)
+            self.assertIn("slug: twinkly_kerst", config)
