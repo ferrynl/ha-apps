@@ -27,9 +27,15 @@ jobs:
           set -euo pipefail
           sync_app() {
             local repo="$1" folder="$2"
-            if [[ "$repo" == ha-invest || "$repo" == ha-bandwidth ]]; then
+            if [[ "$repo" == ha-invest || "$repo" == ha-bandwidth || "$repo" == ha-mybanksflow ]]; then
               local tag
-              tag=$(gh api "repos/ferrynl/$repo/releases/latest" --jq .tag_name)
+              if ! tag=$(gh api "repos/ferrynl/$repo/releases/latest" --jq .tag_name); then
+                if [[ "$repo" == ha-mybanksflow && -s "$folder/config.yaml" ]]; then
+                  echo "MyBanksFlow: no validated release yet; keep existing store version"
+                  return 0
+                fi
+                return 1
+              fi
               test -n "$tag"
               git clone --depth 1 --branch "$tag" "https://github.com/ferrynl/$repo.git" "$RUNNER_TEMP/$repo"
               test "$(sed -n 's/^version: "\(.*\)"$/\1/p' "$RUNNER_TEMP/$repo/$folder/config.yaml")" = "${tag#v}"
