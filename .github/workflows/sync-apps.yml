@@ -1,3 +1,4 @@
+# Synchronize validated HA-Bandwidth 0.30.5.
 # A change to this workflow file triggers a sync immediately after an upstream release.
 # Synchronize published releases, including Home Invest and HA-Bandwidth security updates.
 name: Synchroniseer Home Assistant-apps
