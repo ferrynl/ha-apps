@@ -1,4 +1,9 @@
-# Phase 2 test candidate
+# Phase 2 acceptance fixes
+- Correct Core and Host journal query syntax.
+- Progressive app statistics and Cloudflare app recognition.
+- Collapsible mobile navigation and improved backup chart labels.
+- Historical backup growth spikes highlighted.
+- Desktop and mobile Chromium regression tests required before image publication.
 - Backup inventory, growth alerts and backup size charts.
 - Storage capacity and Supervisor app data/config breakdown.
 - CPU hardware readings, core and pressure trends, 7/30-day history.
