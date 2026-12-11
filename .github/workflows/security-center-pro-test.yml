@@ -22,7 +22,7 @@ jobs:
           for arch in amd64 aarch64; do
             platform="$arch"
             if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
-            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-def29dac92b44c7871d3e12d46a44b671c1610fc"
+            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-576301acdb4d32b7e4eeb6d5cca85edc9c7a88ff"
             docker pull --platform "linux/$platform" "$image"
             test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
           done
@@ -32,7 +32,7 @@ jobs:
           mkdir -p security_center_pro_test
           cat > security_center_pro_test/config.yaml <<'YAML'
           name: Security Center Pro (test)
-          version: "candidate-def29dac92b44c7871d3e12d46a44b671c1610fc"
+          version: "candidate-576301acdb4d32b7e4eeb6d5cca85edc9c7a88ff"
           image: ghcr.io/ferrynl/security-center-pro-{arch}
           url: https://github.com/ferrynl/Security-Center
           slug: security_center_pro_test
@@ -59,6 +59,16 @@ jobs:
           Start manually. Supervisor manager access is broader than read-only; the app only issues GET requests.
           Check storage status, restart persistence, log access and app stats. See https://github.com/ferrynl/Security-Center/blob/main/standalone/HAOS_ACCEPTANCE.md.
           Review diagnostic exports before sharing. No local image build.
+          DOC
+          cat > security_center_pro_test/CHANGELOG.md <<'DOC'
+          # Phase 2 test candidate
+          - Backup inventory, growth alerts and backup size charts.
+          - Storage capacity and Supervisor app data/config breakdown.
+          - CPU hardware readings, core and pressure trends, 7/30-day history.
+          - Sortable application statistics and bounded local file inventory.
+          - Daily database candidate sizes for this app only.
+          - Supervisor disk lifetime estimate, where supported; not full SMART.
+          - No additional host permissions. HAOS acceptance remains required.
           DOC
           git add security_center_pro_test
           if git diff --cached --quiet; then exit 0; fi
