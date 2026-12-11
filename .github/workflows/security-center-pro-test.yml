@@ -22,7 +22,7 @@ jobs:
           for arch in amd64 aarch64; do
             platform="$arch"
             if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
-            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-ab2f6cdaf917a519e449443902df46759a6ac932"
+            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-def29dac92b44c7871d3e12d46a44b671c1610fc"
             docker pull --platform "linux/$platform" "$image"
             test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
           done
@@ -32,7 +32,7 @@ jobs:
           mkdir -p security_center_pro_test
           cat > security_center_pro_test/config.yaml <<'YAML'
           name: Security Center Pro (test)
-          version: "candidate-ab2f6cdaf917a519e449443902df46759a6ac932"
+          version: "candidate-def29dac92b44c7871d3e12d46a44b671c1610fc"
           image: ghcr.io/ferrynl/security-center-pro-{arch}
           url: https://github.com/ferrynl/Security-Center
           slug: security_center_pro_test
