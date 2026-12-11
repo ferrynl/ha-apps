@@ -1,5 +1,5 @@
 name: Security Center Pro (test)
-version: "candidate-ab2f6cdaf917a519e449443902df46759a6ac932"
+version: "candidate-def29dac92b44c7871d3e12d46a44b671c1610fc"
 image: ghcr.io/ferrynl/security-center-pro-{arch}
 url: https://github.com/ferrynl/Security-Center
 slug: security_center_pro_test
