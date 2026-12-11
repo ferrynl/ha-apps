@@ -22,7 +22,7 @@ jobs:
           for arch in amd64 aarch64; do
             platform="$arch"
             if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
-            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-576301acdb4d32b7e4eeb6d5cca85edc9c7a88ff"
+            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-9a12cbf7be11f78b985f62821a18ec14b8575ee5"
             docker pull --platform "linux/$platform" "$image"
             test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
           done
@@ -32,7 +32,7 @@ jobs:
           mkdir -p security_center_pro_test
           cat > security_center_pro_test/config.yaml <<'YAML'
           name: Security Center Pro (test)
-          version: "candidate-576301acdb4d32b7e4eeb6d5cca85edc9c7a88ff"
+          version: "candidate-9a12cbf7be11f78b985f62821a18ec14b8575ee5"
           image: ghcr.io/ferrynl/security-center-pro-{arch}
           url: https://github.com/ferrynl/Security-Center
           slug: security_center_pro_test
@@ -61,7 +61,12 @@ jobs:
           Review diagnostic exports before sharing. No local image build.
           DOC
           cat > security_center_pro_test/CHANGELOG.md <<'DOC'
-          # Phase 2 test candidate
+          # Phase 2 acceptance fixes
+          - Correct Core and Host journal query syntax.
+          - Progressive app statistics and Cloudflare app recognition.
+          - Collapsible mobile navigation and improved backup chart labels.
+          - Historical backup growth spikes highlighted.
+          - Desktop and mobile Chromium regression tests required before image publication.
           - Backup inventory, growth alerts and backup size charts.
           - Storage capacity and Supervisor app data/config breakdown.
           - CPU hardware readings, core and pressure trends, 7/30-day history.
