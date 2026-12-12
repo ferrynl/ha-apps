@@ -1,4 +1,4 @@
-# Sync validated stable prebuilt release 2.0.2.
+# Sync validated stable prebuilt release 2.0.3.
 name: Publiceer Twinkly in de appwinkel
 on:
   pull_request:
