@@ -1,3 +1,6 @@
+# Manual security recheck and runtime hardening (#14)
+- Run local security checks on demand; show completion time and status totals.
+- Enable Linux no-new-privileges at startup without additional rights.
 # Local Security Checks (#14)
 - Live non-root, effective capabilities, privilege escalation and private directory checks.
 - Explicit unknown coverage for installed image CVEs and other apps.
