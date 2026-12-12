@@ -1,3 +1,7 @@
+# Pro 0.2.0-beta.1 (#1, #10, #15, #21)
+- Display numbered beta and exact build identity in diagnostics.
+- Shorten first CPU measurement interval and refresh live metrics every five seconds.
+- Expand performance cards and per-core readings.
 # Manual security recheck and runtime hardening (#14)
 - Run local security checks on demand; show completion time and status totals.
 - Enable Linux no-new-privileges at startup without additional rights.
