@@ -22,7 +22,7 @@ jobs:
           for arch in amd64 aarch64; do
             platform="$arch"
             if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
-            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-9f8a30a584a871fce07c5b11c843a3583c7600aa"
+            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-6e48b1aad9676e5dd21ff4169d8f607799bc75df"
             docker pull --platform "linux/$platform" "$image"
             test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
           done
@@ -32,7 +32,7 @@ jobs:
           mkdir -p security_center_pro_test
           cat > security_center_pro_test/config.yaml <<'YAML'
           name: Security Center Pro (test)
-          version: "candidate-9f8a30a584a871fce07c5b11c843a3583c7600aa"
+          version: "candidate-6e48b1aad9676e5dd21ff4169d8f607799bc75df"
           image: ghcr.io/ferrynl/security-center-pro-{arch}
           url: https://github.com/ferrynl/Security-Center
           slug: security_center_pro_test
@@ -61,6 +61,10 @@ jobs:
           Review diagnostic exports before sharing. No local image build.
           DOC
           cat > security_center_pro_test/CHANGELOG.md <<'DOC'
+          # Pro 0.2.0-beta.1 (#1, #10, #15, #21)
+          - Display numbered beta and exact build identity in diagnostics.
+          - Shorten first CPU measurement interval and refresh live metrics every five seconds.
+          - Expand performance cards and per-core readings.
           # Manual security recheck and runtime hardening (#14)
           - Run local security checks on demand; show completion time and status totals.
           - Enable Linux no-new-privileges at startup without additional rights.
