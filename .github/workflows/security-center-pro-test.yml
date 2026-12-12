@@ -22,9 +22,14 @@ jobs:
           for arch in amd64 aarch64; do
             platform="$arch"
             if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
-            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-207322ac0ff080815ae956e182149faec7ff25ed"
+            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-ec00e632520a95a0bbe8d0cff5d0b26abf414941"
             docker pull --platform "linux/$platform" "$image"
             test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
+            curl --fail --silent --show-error --max-time 20 \
+              "https://raw.githubusercontent.com/ferrynl/Security-Center/main/release-evidence/ec00e632520a95a0bbe8d0cff5d0b26abf414941/$arch.json" -o "$arch.json"
+            digest="$(jq -er --arg arch "$arch" 'select(.sha == "ec00e632520a95a0bbe8d0cff5d0b26abf414941" and .version == "0.2.0-beta.3" and .architecture == $arch) | .digest | select(test("^sha256:[0-9a-f]{64}$"))' "$arch.json")"
+            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" \
+              | grep -Fx "ghcr.io/ferrynl/security-center-pro-$arch@$digest"
           done
       - name: Publish explicitly labeled test manifest
         run: |
@@ -32,7 +37,7 @@ jobs:
           mkdir -p security_center_pro_test
           cat > security_center_pro_test/config.yaml <<'YAML'
           name: Security Center Pro (test)
-          version: "candidate-207322ac0ff080815ae956e182149faec7ff25ed"
+          version: "candidate-ec00e632520a95a0bbe8d0cff5d0b26abf414941"
           image: ghcr.io/ferrynl/security-center-pro-{arch}
           url: https://github.com/ferrynl/Security-Center
           slug: security_center_pro_test
@@ -61,6 +66,11 @@ jobs:
           Review diagnostic exports before sharing. No local image build.
           DOC
           cat > security_center_pro_test/CHANGELOG.md <<'DOC'
+          # Pro 0.2.0-beta.3 (#23)
+          - Show published vulnerability evidence for the matching Pro build, including package coverage and available fixes.
+          - Import version-matched administrator reports from supported installed apps and show update status.
+          - Retain up to 30 days of hourly security observations and include them in the versioned Diagnostics export.
+          - Expand Diagnostics with app versions, bounded storage totals and explicit coverage.
           # Pro 0.2.0-beta.2 (#22)
           - Individual Performance charts for CPU, RAM, swap, pressure, CPU cores, frequency and temperature.
           - Time ranges from 1 hour to 30 days, with timestamp and value inspection by mouse, touch or keyboard.
