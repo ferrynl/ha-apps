@@ -1,3 +1,7 @@
+# Local Security Checks (#14)
+- Live non-root, effective capabilities, privilege escalation and private directory checks.
+- Explicit unknown coverage for installed image CVEs and other apps.
+- Human-readable incident times and preservation of expanded cards.
 # Actionable grouped incidents (#13)
 - Group repeated observations by source and category, with counts and first/last timestamps.
 - Severity and source filters, expandable explanations and recommended checks.
