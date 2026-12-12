@@ -1,4 +1,7 @@
-# Phase 2 acceptance fixes
+# Phase 2 acceptance fixes and fair sampling
+- Redraw historical chart when shown or resized; regression fixture with 263 samples.
+- Rotate app sampling, retain timestamped readings, display friendly names and measured counts.
+- Regression coverage for 40 apps.
 - Correct Core and Host journal query syntax.
 - Progressive app statistics and Cloudflare app recognition.
 - Collapsible mobile navigation and improved backup chart labels.
