@@ -22,7 +22,7 @@ jobs:
           for arch in amd64 aarch64; do
             platform="$arch"
             if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
-            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-a1de65141cf9218d419617250275d686fee65b3b"
+            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-f672199a1e73b0bec7ca268725915c913414df4f"
             docker pull --platform "linux/$platform" "$image"
             test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
           done
@@ -32,7 +32,7 @@ jobs:
           mkdir -p security_center_pro_test
           cat > security_center_pro_test/config.yaml <<'YAML'
           name: Security Center Pro (test)
-          version: "candidate-a1de65141cf9218d419617250275d686fee65b3b"
+          version: "candidate-f672199a1e73b0bec7ca268725915c913414df4f"
           image: ghcr.io/ferrynl/security-center-pro-{arch}
           url: https://github.com/ferrynl/Security-Center
           slug: security_center_pro_test
@@ -61,6 +61,10 @@ jobs:
           Review diagnostic exports before sharing. No local image build.
           DOC
           cat > security_center_pro_test/CHANGELOG.md <<'DOC'
+          # Local Security Checks (#14)
+          - Live non-root, effective capabilities, privilege escalation and private directory checks.
+          - Explicit unknown coverage for installed image CVEs and other apps.
+          - Human-readable incident times and preservation of expanded cards.
           # Actionable grouped incidents (#13)
           - Group repeated observations by source and category, with counts and first/last timestamps.
           - Severity and source filters, expandable explanations and recommended checks.
