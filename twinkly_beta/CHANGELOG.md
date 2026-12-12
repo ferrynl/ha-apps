@@ -1,3 +1,7 @@
+## 2.0.0-beta.79
+
+- Werk de 13 Python-pakketten bij die Security Center meldt, waaronder Hue Entertainment, Zeroconf en de TLS-bibliotheken.
+
 ## 2.0.0-beta.78
 
 - Plaats, verplaats en schaal plafondlampen op een plafondplattegrond per kamer. De opgeslagen posities zijn ook zichtbaar in 3D.
