@@ -22,7 +22,7 @@ jobs:
           for arch in amd64 aarch64; do
             platform="$arch"
             if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
-            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-f672199a1e73b0bec7ca268725915c913414df4f"
+            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-9f8a30a584a871fce07c5b11c843a3583c7600aa"
             docker pull --platform "linux/$platform" "$image"
             test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
           done
@@ -32,7 +32,7 @@ jobs:
           mkdir -p security_center_pro_test
           cat > security_center_pro_test/config.yaml <<'YAML'
           name: Security Center Pro (test)
-          version: "candidate-f672199a1e73b0bec7ca268725915c913414df4f"
+          version: "candidate-9f8a30a584a871fce07c5b11c843a3583c7600aa"
           image: ghcr.io/ferrynl/security-center-pro-{arch}
           url: https://github.com/ferrynl/Security-Center
           slug: security_center_pro_test
@@ -61,6 +61,9 @@ jobs:
           Review diagnostic exports before sharing. No local image build.
           DOC
           cat > security_center_pro_test/CHANGELOG.md <<'DOC'
+          # Manual security recheck and runtime hardening (#14)
+          - Run local security checks on demand; show completion time and status totals.
+          - Enable Linux no-new-privileges at startup without additional rights.
           # Local Security Checks (#14)
           - Live non-root, effective capabilities, privilege escalation and private directory checks.
           - Explicit unknown coverage for installed image CVEs and other apps.
