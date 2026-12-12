@@ -1,3 +1,7 @@
+# Pro 0.2.0-beta.4 (#13, #20, #21)
+- Show explicit central Home Assistant backup membership for installed apps using bounded Supervisor requests. Restore verification remains unavailable.
+- Include allowlisted disk device, sector and configuration context in grouped incidents without exposing raw logs.
+- Verified native AMD64 and ARM64 images and automated acceptance tests. Real HAOS acceptance remains pending.
 # Pro 0.2.0-beta.3 (#23)
 - Show published vulnerability evidence for the matching Pro build, including package coverage and available fixes.
 - Import version-matched administrator reports from supported installed apps and show update status.
