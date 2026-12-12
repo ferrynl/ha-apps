@@ -22,7 +22,7 @@ jobs:
           for arch in amd64 aarch64; do
             platform="$arch"
             if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
-            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-9a12cbf7be11f78b985f62821a18ec14b8575ee5"
+            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-d82935dc8828f3ceeef72da25b2a536031c5d3c3"
             docker pull --platform "linux/$platform" "$image"
             test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
           done
@@ -32,7 +32,7 @@ jobs:
           mkdir -p security_center_pro_test
           cat > security_center_pro_test/config.yaml <<'YAML'
           name: Security Center Pro (test)
-          version: "candidate-9a12cbf7be11f78b985f62821a18ec14b8575ee5"
+          version: "candidate-d82935dc8828f3ceeef72da25b2a536031c5d3c3"
           image: ghcr.io/ferrynl/security-center-pro-{arch}
           url: https://github.com/ferrynl/Security-Center
           slug: security_center_pro_test
@@ -61,7 +61,10 @@ jobs:
           Review diagnostic exports before sharing. No local image build.
           DOC
           cat > security_center_pro_test/CHANGELOG.md <<'DOC'
-          # Phase 2 acceptance fixes
+          # Phase 2 acceptance fixes and fair sampling
+          - Redraw historical chart when shown or resized; regression fixture with 263 samples.
+          - Rotate app sampling, retain timestamped readings, display friendly names and measured counts.
+          - Regression coverage for 40 apps.
           - Correct Core and Host journal query syntax.
           - Progressive app statistics and Cloudflare app recognition.
           - Collapsible mobile navigation and improved backup chart labels.
