@@ -1,3 +1,8 @@
+# Pro 0.2.0-beta.3 (#23)
+- Show published vulnerability evidence for the matching Pro build, including package coverage and available fixes.
+- Import version-matched administrator reports from supported installed apps and show update status.
+- Retain up to 30 days of hourly security observations and include them in the versioned Diagnostics export.
+- Expand Diagnostics with app versions, bounded storage totals and explicit coverage.
 # Pro 0.2.0-beta.2 (#22)
 - Individual Performance charts for CPU, RAM, swap, pressure, CPU cores, frequency and temperature.
 - Time ranges from 1 hour to 30 days, with timestamp and value inspection by mouse, touch or keyboard.
