@@ -1,4 +1,10 @@
-# Phase 2 acceptance fixes and fair sampling
+# Actionable grouped incidents (#13)
+- Group repeated observations by source and category, with counts and first/last timestamps.
+- Severity and source filters, expandable explanations and recommended checks.
+- Distinguish collection success from health; no inferred recovery or raw log disclosure.
+- Separate disk-full, filesystem and I/O error classifications.
+- Python and browser regression coverage.
+# Earlier phase 2 improvements
 - Redraw historical chart when shown or resized; regression fixture with 263 samples.
 - Rotate app sampling, retain timestamped readings, display friendly names and measured counts.
 - Regression coverage for 40 apps.
