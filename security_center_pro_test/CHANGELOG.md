@@ -1,3 +1,7 @@
+# Pro 0.2.0-beta.2 (#22)
+- Individual Performance charts for CPU, RAM, swap, pressure, CPU cores, frequency and temperature.
+- Time ranges from 1 hour to 30 days, with timestamp and value inspection by mouse, touch or keyboard.
+- Existing history is retained. Frequency and temperature history starts with the first reading after updating.
 # Pro 0.2.0-beta.1 (#1, #10, #15, #21)
 - Display numbered beta and exact build identity in diagnostics.
 - Shorten first CPU measurement interval and refresh live metrics every five seconds.
