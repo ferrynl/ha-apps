@@ -1,3 +1,7 @@
+## 0.30.9
+
+- Database Center, verliesvrije compressie van router- en modemhistorie en SQLite-compactie bij voldoende vrije ruimte.
+
 ## 0.30.8
 
 - Maximaal tien lokale automatische back-ups, ook bij centrale back-upmodus; herstelkopieën behouden.
