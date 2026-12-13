@@ -1,3 +1,9 @@
+# 0.2.0-beta.7
+
+- Heruitgave van beta 6.1 met een nieuw versienummer wegens het gemelde updateprobleem in Home Assistant.
+- Geen wijzigingen in functionaliteit of rechten. Behoud de oorspronkelijke apps en back-ups.
+- De automatische update op echte HAOS moet nog worden bevestigd.
+
 # 0.2.0-beta.6.1
 
 - Automatische initialisatie van private opslag, gevolgd door intrekken van rootrechten.
