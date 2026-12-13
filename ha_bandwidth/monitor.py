@@ -4,6 +4,7 @@ import http.client
 from io import BytesIO
 import json
 import logging
+from migration_http import empty_request
 from logging.handlers import RotatingFileHandler
 import os
 import re
@@ -29,6 +30,8 @@ from app_settings import retention_days
 import rollup
 from self_traffic import SelfTraffic
 import router_health
+import migration_handoff
+from health_codec import compress_existing
 import wifi_health
 from migrations import migrate
 import adguard
@@ -48,6 +51,7 @@ from ha_dashboard import provision_dashboard
 from ha_mqtt import budget_entities, publish as publish_to_ha, setup_status, spike_entities
 from storage_backup import MAX_BACKUP_SIZE, restore, snapshot
 from storage_diagnostics import storage_diagnostics
+from database_analysis import analyze as analyze_database
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("BANDWIDTH_DATA", "/data"))
@@ -146,22 +150,36 @@ def change_retention(body):
 KINDS = {"host", "app", "peer", "compare", "device"}
 PREVIOUS_BACKUP = DATA / "pre-restore.sqlite3"
 BACKUP_LOCK = threading.Lock()
+DATABASE_ANALYSIS_LOCK = threading.Lock()
 IPINFO_LOCK = threading.Lock()
 OPENWRT_ENABLED = bool(SETTINGS.get("openwrt_url", "").strip())
 
 
 BACKUP_DIR = DATA / "scheduled-backups"
-BACKUP_LIMIT = 25
+BACKUP_LIMIT = 10
 BACKUP_NAME = re.compile(r"\d{4}-\d{2}-\d{2}-(daily|weekly)\.sqlite3")
 
 
 def saved_backups():
+    if BACKUP_DIR.is_symlink():
+        raise OSError("Unexpected backup directory")
     return sorted((path for path in BACKUP_DIR.glob("*.sqlite3")
-                   if BACKUP_NAME.fullmatch(path.name) and path.is_file()), reverse=True)
+                   if BACKUP_NAME.fullmatch(path.name) and not path.is_symlink() and path.is_file()), reverse=True)
+
+
+def prune_local_backups():
+    """Called under BACKUP_LOCK; retain the ten newest scheduled snapshots only."""
+    expired = saved_backups()[BACKUP_LIMIT:]
+    for path in expired:
+        path.unlink()
+        logging.info("Oude lokale back-up verwijderd: %s", path.name)
+    return len(expired)
 
 
 def save_daily_backup(today):
     with BACKUP_LOCK:
+        if BACKUP_DIR.is_symlink():
+            raise OSError("Unexpected backup directory")
         BACKUP_DIR.mkdir(exist_ok=True)
         marker = BACKUP_DIR / "last-date"
         day = today.isoformat()
@@ -177,8 +195,7 @@ def save_daily_backup(today):
                 (staging / "date").write_text(day)
                 (staging / "date").replace(marker)
             logging.info("Automatische back-up opgeslagen: %s", target.name)
-        for expired in saved_backups()[BACKUP_LIMIT:]:
-            expired.unlink()
+        prune_local_backups()
 
 
 def backup_scheduler():
@@ -196,6 +213,33 @@ def database():
     return connection
 
 
+def compact_database(db, root):
+    """Startup only, before collectors open connections. SQLite VACUUM is transactional."""
+    page_size = db.execute("PRAGMA page_size").fetchone()[0]
+    pages = db.execute("PRAGMA page_count").fetchone()[0]
+    free = db.execute("PRAGMA freelist_count").fetchone()[0]
+    if free * page_size < 8 * 1024 * 1024:
+        return False
+    # SQLite may need twice the database size in temporary free disk space.
+    if shutil.disk_usage(root).free < 2 * pages * page_size + 64 * 1024 * 1024:
+        logging.warning("Database compaction skipped: insufficient free space")
+        return False
+    try:
+        if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            logging.error("Database compaction skipped: integrity check failed")
+            return False
+        if db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+            return False
+        db.execute("VACUUM")
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        logging.info("Database compacted; allocated bytes before=%s after=%s",
+                     pages * page_size, db.execute("PRAGMA page_count").fetchone()[0] * page_size)
+        return True
+    except sqlite3.Error:
+        logging.exception("Database compaction failed")
+        return False
+
+
 def initialize():
     DATA.mkdir(parents=True, exist_ok=True)
     with closing(database()) as db:
@@ -203,6 +247,10 @@ def initialize():
         migrate(db)
         router_health.initialize(db)
         modem.initialize_health(db)
+        changed, saved = compress_existing(db)
+        if changed:
+            logging.info("Health compression: %s records, %s payload bytes saved", changed, saved)
+        compact_database(db, DATA)
 
 
 def choose_interface():
@@ -966,6 +1014,17 @@ class Dashboard(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         url = urlsplit(self.path)
+        if url.path == "/api/database-analysis":
+            if not DATABASE_ANALYSIS_LOCK.acquire(blocking=False):
+                self.send_json_error(409, "Databaseanalyse is al actief.")
+                return
+            try:
+                analysis_report = analyze_database(DATA, today=datetime.now(ZONE).date())
+                analysis_report["storage"] = storage_diagnostics(DATA, RETENTION_DAYS, SETTINGS.get("local_scheduled_backups", False) is True)
+                self.reply(json.dumps(analysis_report, indent=2).encode(), "application/json", filename="ha-bandwidth-database-analysis.json")
+            finally:
+                DATABASE_ANALYSIS_LOCK.release()
+            return
         if url.path == "/api/security-center/export":
             version = next((line.partition(":")[2].strip().strip('"') for line in (ROOT / "config.yaml").read_text().splitlines() if line.startswith("version:")), None)
             security_report = export_report(app="HA Bandwidth", version=version)
@@ -1160,6 +1219,27 @@ class Dashboard(BaseHTTPRequestHandler):
     def do_POST(self):
         url = urlsplit(self.path)
         path = url.path
+        if path in ("/api/migration/prepare", "/api/migration/remove"):
+            if self.client_address[0] != "172.30.32.2" or self.headers.get("X-HA-Bandwidth-Migration") != "1":
+                self.send_error(403)
+                return
+            if not empty_request(self):
+                self.close_connection = True
+                logging.warning("Migration request rejected: unexpected HTTP body framing")
+                self.send_json_error(400, "Unexpected body")
+                return
+            try:
+                with BACKUP_LOCK, closing(database()) as db:
+                    if path.endswith("/prepare"):
+                        result = migration_handoff.publish(db, settings=migration_handoff.preferences(SETTINGS, budget_state()))
+                    else:
+                        migration_handoff.remove()
+                        result = {"ok": True}
+                self.reply(json.dumps(result).encode(), "application/json")
+            except (OSError, sqlite3.Error, ValueError):
+                logging.exception("Local migration handoff failed")
+                self.send_json_error(400, "Lokale overdracht mislukt.")
+            return
         if path == "/api/network-stability":
             if self.client_address[0] != "172.30.32.2" or self.headers.get("X-HA-Bandwidth-Stability") != "1":
                 self.send_error(403)
@@ -1337,7 +1417,12 @@ if __name__ == "__main__":
     if SETTINGS.get("local_scheduled_backups", False) is True:
         threading.Thread(target=backup_scheduler, daemon=True).start()
     else:
-        logging.info("Central Home Assistant backup mode; existing local snapshots preserved")
+        logging.info("Central Home Assistant backup mode; retaining at most ten existing local snapshots")
+        try:
+            with BACKUP_LOCK:
+                prune_local_backups()
+        except OSError:
+            logging.exception("Lokale back-upopschoning mislukt")
     threading.Thread(target=collect, daemon=True).start()
     if OPENWRT_ENABLED:
         threading.Thread(target=router_health.monitor, daemon=True,

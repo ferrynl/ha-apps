@@ -1,20 +1,38 @@
-# 0.30.13
+## 0.30.13
 
-- Compacteer migratiesnapshots zonder verlies van historie; controleer integriteit en aantallen per tabel.
-- Rapporteer tabelgrootte waar beschikbaar.
+- Compacteer lokale migratiesnapshots met SQLite VACUUM zonder de actieve database of onbekende historie te wijzigen.
+- Controleer integriteit en aantallen per ondersteunde tabel; rapporteer tabelgrootte waar beschikbaar.
+
+## 0.30.12
+
+- Accepteer lege chunked migratieverzoeken via Home Assistant Ingress; weiger niet-lege en dubbelzinnige verzoeken.
+- Neem de HTTP-validator op in het Docker-image.
+
+## 0.30.11
+
+- Herstel uitlezen van gecomprimeerde WiFi-gezondheidshistorie; behoud oude JSON-gegevens.
+- Log afgewezen lokale migratieverzoeken zonder inhoud te lekken.
+
+## 0.30.10
+
+- Add administrator-approved local migration handoff to Control Center, including non-secret preferences.
 
 ## 0.30.9
 
-- Database Center, verliesvrije compressie van router- en modemhistorie en SQLite-compactie bij voldoende vrije ruimte.
+- Eigen Database Center met opslagoverzicht en optimalisatievoorvertoningen.
+- Verliesvrije compressie van router- en modemmetingen, inclusief bestaande historie en compatibele herstelvalidatie.
+- SQLite geeft vrije pagina's terug bij opstarten indien integriteitscontrole en vrije schijfruimte dit toelaten.
 
 ## 0.30.8
 
-- Maximaal tien lokale automatische back-ups, ook bij centrale back-upmodus; herstelkopieën behouden.
-- Uitgebreide databaseanalyse met index-queryplannen en verliesvrije compressiesteekproeven.
+- Bewaar maximaal tien lokale automatische back-ups, ook bij centrale Home Assistant-back-ups. Herstelkopieën blijven behouden.
+- Databaseanalyse toont queryplannen van de bestemmingsindex en meet verliesvrije compressie op maximaal 512 recente router- en modemmetingen per tabel. Geen automatische wijziging aan actieve metingen.
 
 ## 0.30.7
 
-- Databaseanalyse downloaden via Gezondheid: tabel- en indexgroottes, vrije pagina's, WAL/SHM, back-ups en 7/30-dagen samenvattingsvoorvertoning. Geen automatische verwijdering.
+- Voeg een alleen-lezen databaseanalyse-export toe aan Gezondheid, met tabel- en indexgroottes, vrije pagina's, WAL/SHM en back-upinventaris.
+- Toon hoeveel uurrecords na 7 of 30 dagen kunnen worden samengevat zonder wijziging van dagtotalen. Geen automatische verwijdering of verkleining.
+- Herstel de integratie met de bestaande verkeersrapportage en Docker-runtime.
 
 ## 0.30.6
 
