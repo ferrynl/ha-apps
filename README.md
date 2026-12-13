@@ -11,6 +11,7 @@ Voeg één keer [deze repository](https://github.com/ferrynl/ha-apps) toe aan de
 | Christmas Control Center | [Stabiele app](twinkly/DOCS.md) voor dagelijks gebruik. |
 | Christmas Control Center Beta | Apart testkanaal voor de komende 2.x-verbeteringen, met eigen instellingen. |
 | Home Invest | [Handleiding](portfolio/DOCS.md) |
+| Home Control Center Beta | [Experimentele uitgave](ha_control_center_beta/DOCS.md) |
 | HA-Bandwidth | [Handleiding](ha_bandwidth/DOCS.md) |
 | HA SEO | [Bèta voor sitebeheer en SEO-audits](ha_seo/DOCS.md) |
 | MyBanksFlow (amd64) | [Handleiding](mybanksflow/DOCS.md) |
