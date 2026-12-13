@@ -1,3 +1,9 @@
+# 0.2.0-beta.13
+
+- Toon specifieke veilige migratievalidatiefouten in app en logboek.
+- Hergebruik de gevalideerde previewdatabase bij import na verificatie van de bronhash.
+- Regressietests toegevoegd; praktijktest op HAOS blijft vereist.
+
 # 0.2.0-beta.12
 
 - Herstel lege chunked HTTP-verzoeken via Home Assistant Ingress bij lokale preview, import, rollback en herstel.
