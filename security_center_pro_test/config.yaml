@@ -1,5 +1,5 @@
 name: Security Center Pro (test)
-version: "candidate-f82b9b1f3c7e5aa4807002925f4aa934a73c82db"
+version: "candidate-6c880b80ee3d09983f7a37bb18cc98f77b7e3eef"
 image: ghcr.io/ferrynl/security-center-pro-{arch}
 url: https://github.com/ferrynl/Security-Center
 slug: security_center_pro_test
@@ -17,5 +17,11 @@ panel_admin: true
 homeassistant_api: false
 hassio_api: true
 hassio_role: manager
-options: {}
-schema: {}
+full_access: true
+privileged:
+  - SYS_RAWIO
+  - SYS_ADMIN
+options:
+  smart_enabled: false
+schema:
+  smart_enabled: bool
