@@ -1,3 +1,7 @@
+## 0.30.7
+
+- Databaseanalyse downloaden via Gezondheid: tabel- en indexgroottes, vrije pagina's, WAL/SHM, back-ups en 7/30-dagen samenvattingsvoorvertoning. Geen automatische verwijdering.
+
 ## 0.30.6
 
 - Default to Home Assistant-managed automatic backups; preserve existing local snapshots and manual export/restore.
