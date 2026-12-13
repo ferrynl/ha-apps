@@ -1,3 +1,20 @@
+# 0.2.0-beta.12
+
+- Herstel lege chunked HTTP-verzoeken via Home Assistant Ingress bij lokale preview, import, rollback en herstel.
+- Behoud toegangscontrole en verificatie van snapshot-hashes; weiger niet-lege of dubbelzinnige verzoeken.
+- Verbeter migratiefoutmeldingen en voeg regressietests toe.
+- Praktijktest op HAOS blijft vereist; behoud de originele apps en gegevens.
+
+# 0.2.0-beta.11
+
+- Stuur een migratieverzoek zonder expliciete lege body.
+- Toon specifieke, vooraf toegestane foutmeldingen van de bronapps.
+
+# 0.2.0-beta.10
+
+- Normaliseer Ingress-URL's met en zonder afsluitende slash.
+- Toon de fase en HTTP-status bij mislukte bronvoorbereiding.
+
 # 0.2.0-beta.8
 
 - Afzonderlijke modulepagina's, breed dashboard, responsief menu en grotere tabellen.
