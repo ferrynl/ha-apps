@@ -1,3 +1,10 @@
+# 0.2.0-beta.8
+
+- Afzonderlijke modulepagina's, breed dashboard, responsief menu en grotere tabellen.
+- Grafieken voor beschikbare opslag-, database-, netwerk-, back-up-, prestatie- en beveiligingsmetingen; grafieken zijn te vergroten.
+- Ondersteuning voor lichte en donkere weergave; browsertests op vier schermformaten.
+- Langdurige historie en werkelijke HAOS-weergave en hardwaretoegang blijven te valideren. Behoud originele apps en back-ups.
+
 # 0.2.0-beta.7
 
 - Heruitgave van beta 6.1 met een nieuw versienummer wegens het gemelde updateprobleem in Home Assistant.
