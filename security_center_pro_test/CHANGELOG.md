@@ -1,3 +1,8 @@
+# Pro 0.2.0-beta.5
+- Responsive storage and backup tables with adaptive units and explicit missing values.
+- Optional SMART collector for SATA and NVMe, disk health tables and 30-day temperature and wear history.
+- SMART requires additional hardware access; it is disabled by default. Disabling protection mode reduces container isolation. Physical disk access is not yet validated on HAOS.
+- Both native release images passed automated acceptance and OS package vulnerability scans.
 # Pro 0.2.0-beta.4 (#13, #20, #21)
 - Show explicit central Home Assistant backup membership for installed apps using bounded Supervisor requests. Restore verification remains unavailable.
 - Include allowlisted disk device, sector and configuration context in grouped incidents without exposing raw logs.
