@@ -1,3 +1,9 @@
+# 0.2.0-beta.14
+
+- Ondersteun poortnummer -1 voor historische netwerkbestemmingen zonder herkenbare transportpoort.
+- Behoud strikte controle op protocol, overige poortnummers en niet-negatieve bytewaarden.
+- Regressietests toegevoegd; werkelijke HAOS-migratie blijft te valideren.
+
 # 0.2.0-beta.13
 
 - Toon specifieke veilige migratievalidatiefouten in app en logboek.
