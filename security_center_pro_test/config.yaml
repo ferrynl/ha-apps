@@ -21,9 +21,6 @@ full_access: true
 privileged:
   - SYS_RAWIO
   - SYS_ADMIN
-map:
-  - type: share
-    read_only: false
 options:
   smart_enabled: false
 schema:
