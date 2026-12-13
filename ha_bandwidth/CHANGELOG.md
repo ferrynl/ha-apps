@@ -1,3 +1,8 @@
+# 0.30.13
+
+- Compacteer migratiesnapshots zonder verlies van historie; controleer integriteit en aantallen per tabel.
+- Rapporteer tabelgrootte waar beschikbaar.
+
 ## 0.30.9
 
 - Database Center, verliesvrije compressie van router- en modemhistorie en SQLite-compactie bij voldoende vrije ruimte.
