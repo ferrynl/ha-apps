@@ -17,5 +17,8 @@ panel_icon: mdi:monitor-dashboard
 homeassistant_api: true
 hassio_api: true
 hassio_role: manager
+map:
+  - type: share
+    read_only: true
 options: {}
 schema: {}
