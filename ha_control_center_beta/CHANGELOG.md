@@ -1,3 +1,10 @@
+# 0.2.0-beta.6.1
+
+- Automatische initialisatie van private opslag, gevolgd door intrekken van rootrechten.
+- Migratievoorbereiding voor HA Bandwidth en Security Center; import, rollback en herstel getest met fixtures.
+- Uitgebreide opslag-, netwerk- en beveiligingsdiagnostiek.
+- Beide architecturen gebouwd, getest en gescand; echte HAOS-installatie en hardwaretoegang nog te valideren. Behoud de oorspronkelijke apps en back-ups.
+
 # 0.2.0-beta.6
 
 - Eerste experimentele Home Assistant Store-uitgave voor AMD64 en ARM64.
