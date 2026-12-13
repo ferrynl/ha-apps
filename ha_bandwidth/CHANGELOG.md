@@ -1,3 +1,8 @@
+## 0.30.8
+
+- Maximaal tien lokale automatische back-ups, ook bij centrale back-upmodus; herstelkopieën behouden.
+- Uitgebreide databaseanalyse met index-queryplannen en verliesvrije compressiesteekproeven.
+
 ## 0.30.7
 
 - Databaseanalyse downloaden via Gezondheid: tabel- en indexgroottes, vrije pagina's, WAL/SHM, back-ups en 7/30-dagen samenvattingsvoorvertoning. Geen automatische verwijdering.
