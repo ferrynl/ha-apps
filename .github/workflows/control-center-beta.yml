@@ -28,11 +28,17 @@ jobs:
           test "$template" = 'ghcr.io/ferrynl/ha-control-center-{arch}'
           for arch in amd64 aarch64; do
             platform="$arch"
-            if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
+            digest='sha256:ff2f2e3555ab7d7c526601461da34535d2b9c871d023d9cc40371ea86e3bd41e'
+            if [[ "$arch" == aarch64 ]]; then
+              platform=arm64
+              digest='sha256:67270b3f62042ac407194fe4b3ceb42bd039397c6f41545020ed7df0530db9bf'
+            fi
             image="${template/\{arch\}/$arch}:$version"
             docker pull --platform "linux/$platform" "$image"
             test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
             test "$(docker image inspect --format '{{index .Config.Labels "io.hass.arch"}}' "$image")" = "$arch"
             test "$(docker image inspect --format '{{index .Config.Labels "io.hass.version"}}' "$image")" = "$version"
-            docker image inspect --format '{{json .RepoDigests}}' "$image"
+            test "$(docker image inspect --format '{{index .Config.Labels "io.hass.type"}}' "$image")" = app
+            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" \
+              | grep -Fx "${image%:*}@$digest"
           done
