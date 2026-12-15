@@ -267,18 +267,23 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
     walls = data.walls || walls;
     spatialSection.hidden = false;
     renderWallPicker();
-    const showsChanged = !initialized || JSON.stringify(shows) !== JSON.stringify(data.shows);
-    const layoutChanged = !initialized || switched || layout.revision !== data.layout.revision;
+    const showsChanged = !initialized || JSON.stringify(effects) !== JSON.stringify(data.effects || {}) || JSON.stringify(calendar) !== JSON.stringify(data.calendar || {}) || JSON.stringify(shows) !== JSON.stringify(data.shows);
+    const layoutChanged = !initialized || switched || layout.revision !== data.layout.revision ||
+      JSON.stringify(layout.roomPoints) !== JSON.stringify(data.room_points);
     const refreshPlan = initialized && layoutChanged && !plan.hidden && !savingPlan;
     const runningChanged = !initialized || isPlaying() !== ["playing", "stopping"].includes(data.playback.state)
       || playback.state !== data.playback.state;
     initialized = true;
+    effects = data.effects || {};
+    calendar = data.calendar || {};
     shows = data.shows;
     if (switched || layout.photoVersion !== data.layout.photo_version) {
       photoElement = node("img");
       layout.photoVersion = data.layout.photo_version;
       if (layout.photoVersion) photoElement.src = roomPhotoPath(wallId, layout.photoVersion);
     }
+    layout.roomPoints = data.room_points;
+    layout.roomRevision = data.room_revision;
     layout.revision = data.layout.revision;
     layout.dimensions = data.layout.dimensions;
     layout.points = new Map(data.layout.points);
@@ -309,7 +314,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
     const spatial = playback.kind === "spatial";
     const gradient = playback.effect === "gradient";
     const radial = radialModes[playback.effect];
-    const effectName = radial !== undefined ? radialText(radial) : gradient ? g(1) : e(0);
+    const effectName = playback.effect === "tree" ? winterNames()[1] : playback.effect === "snow" ? winterNames()[0] : playback.effect === "rainbow" ? mappingLabels()[8] : radial !== undefined ? radialText(radial) : gradient ? g(1) : e(0);
     const headline = state === "playing" ? (spatial && playback.step === 0 ? (gradient ? g(8) : e(15))
       : t(12) + " " + playback.step + " / " + playback.total)
       : state === "stopping" ? (spatial ? effectName + " · " + t(10) + "…" : msg(6))
@@ -403,8 +408,181 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
   function valid(show) {
     return show.steps.length > 0 && show.steps.every(step => {
       const group = step.group || show.group;
-      return inventory.groups?.[group] && inventory.scenes?.[step.scene]?.group === group;
+      return inventory.groups?.[group] && (step.effect ? effects[group]?.includes(step.effect)
+        : inventory.scenes?.[step.scene]?.group === group);
     });
+  }
+
+  function showTimeline(steps, group, interactive = false) {
+    const track = node("div", "", "show-track");
+    let offset = 0;
+    steps.forEach((step, index) => {
+      const scene = step.effect ? {name:winterNames()[Number(step.effect === "tree")],
+        color:step.effect === "tree" ? [255,195,72] : [185,225,255]} : inventory.scenes?.[step.scene];
+      const room = inventory.groups?.[step.group || group]?.name;
+      const seconds = Number.isFinite(step.seconds) ? clamp(step.seconds, 0, 300) : 0;
+      const start = Math.floor(offset / 60) + ":" + String(offset % 60).padStart(2, "0");
+      const label = [start, room, scene?.name || t(34), seconds + " s"].filter(Boolean).join(" · ");
+      const segment = interactive ? action("", () => {
+        showSection.querySelectorAll(".lighting-show-step")[index]?.querySelector("select")?.focus();
+      }) : node("span");
+      segment.title = label;
+      segment.setAttribute("aria-label", label);
+      segment.style.flexGrow = String(seconds);
+      if (scene?.color?.length === 3 && scene.color.every(n => Number.isInteger(n) && n >= 0 && n <= 255)) {
+        segment.style.setProperty("--cue", "rgb(" + scene.color.join(",") + ")");
+      }
+      segment.append(node("strong", start), node("span", scene?.name || t(34)), node("small", room || "–"));
+      track.append(segment);
+      offset += seconds;
+    });
+    return track;
+  }
+
+  const holidayWords = {
+    nl: ["Kerstshows", "Kerstgloed", "Aftellen", "Kamerfinale", "Wissel twee scènes rustig af en eindig met de eerste.", "Tien stappen van één seconde, gevolgd door vijf seconden finale.", "Elke kamer start twee seconden na de vorige. De laatste scène blijft acht seconden staan.", "Maak in Home twee verschillende scènes voor de gekozen groep.", "Kies minimaal twee kamers met een scène in Home.", "Gebruik als nieuwe show", "Je huidige concept vervangen? Opgeslagen shows blijven bewaard.", "Voorbeeld", "Kies maximaal 20 kamers."],
+    en: ["Christmas shows", "Christmas glow", "Countdown", "Room finale", "Alternate two scenes slowly and return to the first.", "Ten one-second cues followed by a five-second finale.", "Each room starts two seconds after the last. Hold the final scene for eight seconds.", "Create two different scenes for the selected group in Home.", "Choose at least two rooms with a scene in Home.", "Use as new show", "Replace the current draft? Saved shows will be kept.", "Preview", "Choose up to 20 rooms."],
+    de: ["Weihnachtsshows", "Weihnachtsglanz", "Countdown", "Raumfinale", "Wechsle langsam zwischen zwei Szenen und kehre zur ersten zurück.", "Zehn Schritte von je einer Sekunde und fünf Sekunden Finale.", "Jeder Raum startet zwei Sekunden später. Die letzte Szene dauert acht Sekunden.", "Erstelle unter Start zwei verschiedene Szenen für die gewählte Gruppe.", "Wähle mindestens zwei Räume mit einer Szene unter Start.", "Als neue Show verwenden", "Aktuellen Entwurf ersetzen? Gespeicherte Shows bleiben erhalten.", "Vorschau", "Wähle höchstens 20 Räume."],
+    es: ["Espectáculos navideños", "Brillo navideño", "Cuenta atrás", "Final por habitaciones", "Alterna dos escenas lentamente y vuelve a la primera.", "Diez pasos de un segundo y un final de cinco segundos.", "Cada habitación comienza dos segundos después de la anterior. La última escena dura ocho segundos.", "Crea dos escenas diferentes para el grupo seleccionado en Inicio.", "Elige al menos dos habitaciones con una escena en Inicio.", "Usar como nuevo espectáculo", "¿Reemplazar el borrador? Se conservarán los espectáculos guardados.", "Vista previa", "Elige hasta 20 habitaciones."],
+  };
+
+  function holidayTemplates(groups, openDraft) {
+    const words = holidayWords[language()] || holidayWords.en;
+    const panel = node("details", "", "holiday-shows");
+    const choices = node("div", "", "holiday-choices");
+    const description = node("p");
+    const settings = node("div", "", "holiday-settings");
+    const preview = node("div");
+    const notice = node("p");
+    notice.setAttribute("aria-live", "polite");
+    let template = 0;
+    let steps = [];
+    const use = action(words[9], () => {
+      if (!steps.length || isPlaying() || busy) return;
+      if ((draft.id || draft.name || draft.steps.length || draft.music) && !window.confirm(words[10])) return;
+      openDraft({name:words[template + 1], group:steps[0].group, steps});
+    });
+    function update(cues, warning = "") {
+      steps = warning ? [] : cues;
+      notice.textContent = warning;
+      notice.hidden = !warning;
+      use.disabled = !steps.length || shows.length >= maxShows;
+      preview.replaceChildren();
+      if (steps.length) {
+        const total = steps.reduce((seconds, step) => seconds + step.seconds, 0);
+        preview.append(node("strong", words[11] + " · " + total + " s"), showTimeline(steps));
+      }
+    }
+    function configure(index) {
+      template = index;
+      [...choices.children].forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+      description.textContent = words[index + 4];
+      settings.replaceChildren();
+      if (index === 2) {
+        const rooms = groups.filter(([id]) => inventory.groups[id].kind === "room");
+        const selectors = rooms.map(([group, name], i) => {
+          const options = scenes(group);
+          const select = dropdown(options, i < maxSteps ? options[0][0] : "", "–");
+          select.onchange = assemble;
+          settings.append(field(name, select));
+          return {group, select};
+        });
+        function assemble() {
+          const cues = selectors.filter(({select}) => select.value)
+            .map(({group, select}) => ({group, scene:select.value, seconds:2}));
+          if (cues.length) cues.at(-1).seconds = 8;
+          update(cues, cues.length < 2 ? words[8] : cues.length > maxSteps ? words[12] : "");
+        }
+        assemble();
+        return;
+      }
+      const options = scenes(draft.group);
+      if (options.length < 2) return update([], words[7]);
+      const first = dropdown(options, options[0][0]);
+      const second = dropdown(options, options[1][0]);
+      settings.append(field(t(2) + " A", first), field(t(2) + " B", second));
+      const assemble = () => {
+        const durations = index === 0 ? [15, 15, 15, 15, 20] : [...Array(10).fill(1), 5];
+        const cues = durations.map((seconds, i) => ({
+          group:draft.group, scene:i % 2 ? second.value : first.value, seconds,
+        }));
+        update(cues, first.value === second.value ? words[7] : "");
+      };
+      first.onchange = second.onchange = assemble;
+      assemble();
+    }
+    words.slice(1, 4).forEach((name, i) => choices.append(action(name, () => configure(i))));
+    panel.append(node("summary", words[0]), choices, description, settings, notice, preview, use);
+    configure(0);
+    return panel;
+  }
+
+  let calendar = {}, effects = {};
+  const calendarWords = () => ({
+    nl:["Feestdagen en planning", "Show of scène", "Vanaf", "Tijd", "Herhaling", "Eenmalig", "Dagelijks", "Jaarlijks", "Inplannen", "Nog geen planning", "Verwijder dit startmoment?", "Gestart", "Verzonden", "Deels of onbevestigd", "Mislukt", "Overgeslagen omdat een show speelde", "Uitvoering niet bevestigd", "Sla eerst een show of scène op.", "Kerstavond", "Eerste kerstdag", "Oudejaarsavond"],
+    en:["Holidays and schedules", "Show or scene", "From", "Time", "Repeat", "Once", "Daily", "Yearly", "Schedule", "No schedules yet", "Remove this schedule?", "Started", "Sent", "Partial or unconfirmed", "Failed", "Skipped during playback", "Execution unconfirmed", "Save a show or scene first.", "Christmas Eve", "Christmas Day", "New Year's Eve"],
+    de:["Feiertage und Zeitpläne", "Show oder Szene", "Ab", "Uhrzeit", "Wiederholung", "Einmal", "Täglich", "Jährlich", "Planen", "Noch keine Zeitpläne", "Zeitplan entfernen?", "Gestartet", "Gesendet", "Teilweise oder unbestätigt", "Fehlgeschlagen", "Während Wiedergabe übersprungen", "Ausführung unbestätigt", "Zuerst Show oder Szene speichern.", "Heiligabend", "Erster Weihnachtstag", "Silvester"],
+    es:["Festivos y horarios", "Espectáculo o escena", "Desde", "Hora", "Repetir", "Una vez", "A diario", "Cada año", "Programar", "Sin horarios", "¿Eliminar este horario?", "Iniciado", "Enviado", "Parcial o sin confirmar", "Error", "Omitido durante la reproducción", "Ejecución sin confirmar", "Guarda primero una escena o un espectáculo.", "Nochebuena", "Navidad", "Nochevieja"],
+  })[language()];
+
+  function calendarPanel() {
+    const words = calendarWords();
+    const panel = node("details", "", "show-calendar");
+    panel.open = Boolean(showSection.querySelector(".show-calendar")?.open);
+    panel.append(node("summary", words[0] + " · " + Object.keys(calendar).length));
+    const targets = new Map(shows.map(show => ["show:" + show.id, show.name]));
+    for (const [id, scene] of Object.entries(inventory.scenes || {})) {
+      const group = inventory.groups?.[scene.group];
+      if (group) targets.set("scene:" + id, group.name + " · " + scene.name);
+    }
+    const repeats = [["once", words[5]], ["daily", words[6]], ["yearly", words[7]]];
+    const results = {started:11, sent:12, partial:13, failed:14, busy:15, pending:16};
+    for (const [id, row] of Object.entries(calendar).sort((a,b) => a[1].time.localeCompare(b[1].time))) {
+      const item = node("article", "", "calendar-row");
+      const title = targets.get(row.kind + ":" + row.target) || t(34);
+      item.append(node("strong", title), node("span", [row.date, row.time, row.zone,
+        new Map(repeats).get(row.repeat)].join(" · ")));
+      if (row.last) item.append(node("small", row.last + " · " + words[results[row.result]]));
+      item.append(action(t(7), () => {
+        if (window.confirm(words[10] + " " + title)) change({action:"unschedule", id}, showStatus);
+      }));
+      panel.append(item);
+    }
+    if (!targets.size) {
+      panel.append(node("p", words[17]));
+      return panel;
+    }
+    const form = node("form", "", "calendar-form");
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const now = new Date();
+    const today = [now.getFullYear(), String(now.getMonth()+1).padStart(2,"0"), String(now.getDate()).padStart(2,"0")].join("-");
+    const target = dropdown(targets, targets.keys().next().value);
+    const date = Object.assign(node("input"), {type:"date", value:today, min:today, required:true});
+    const clock = Object.assign(node("input"), {type:"time", value:"18:00", required:true});
+    const repeat = dropdown(repeats, "once");
+    const holidays = node("div", "", "lighting-controls");
+    [24,25,31].forEach((day, i) => holidays.append(action(words[18+i], () => {
+      const suffix = "-12-" + day;
+      let year = new Date().getFullYear();
+      if (new Date(year + suffix + "T" + clock.value) <= new Date()) year++;
+      date.value = year + suffix;
+      repeat.value = "yearly";
+    })));
+    const submit = node("button", words[8]);
+    submit.type = "submit";
+    form.append(field(words[1], target), field(words[2], date), field(words[3] + " · " + zone, clock),
+      field(words[4], repeat), submit);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const [kind, key] = target.value.split(":");
+      submit.disabled = true;
+      try {
+        await change({action:"schedule", kind, target:key, date:date.value, time:clock.value,
+          repeat:repeat.value, zone}, showStatus);
+      } finally { submit.disabled = false; }
+    };
+    panel.append(holidays, form);
+    return panel;
   }
 
   function renderShows() {
@@ -418,13 +596,14 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         music: show.music ? {...show.music} : null,
       };
       renderShows();
-      showSection.querySelector("form input")?.focus();
+      showSection.querySelector(".lighting-show-form input")?.focus();
     };
     for (const show of shows) {
       const card = node("article", "", "lighting-card");
       const playable = valid(show);
       const groupNames = [...new Set(show.steps.map(step => inventory.groups?.[step.group || show.group]?.name))];
       card.append(node("h4", show.name), node("p", playable ? groupNames.join(" · ") : t(34)),
+        showTimeline(show.steps, show.group),
         action(t(9), () => change({action: "play", id: show.id}, showStatus), isPlaying() || !playable),
         action(t(29), () => openDraft(show), isPlaying()),
         action(labels[16], () => openDraft({...show, id: undefined, revision: undefined}), isPlaying() || shows.length >= maxShows),
@@ -439,7 +618,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       list.append(card);
     }
 
-    const groups = Object.entries(inventory.groups || {}).filter(([id]) => scenes(id).length)
+    const groups = Object.entries(inventory.groups || {}).filter(([id]) => scenes(id).length || effects[id]?.length)
       .map(([id, group]) => [id, group.name]);
     const form = node("form", "", "lighting-show-form");
     if (groups.length && !isPlaying()) {
@@ -451,10 +630,23 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       name.oninput = () => { draft.name = name.value; };
       const group = dropdown(groups, draft.group);
       group.onchange = () => {
+        const keepOpen = form.querySelector(".holiday-shows")?.open;
         draft.group = group.value;
         renderShows();
+        if (keepOpen) showSection.querySelector(".holiday-shows").open = true;
       };
       form.append(node("h3", draft.id ? draft.name : labels[17]), field(t(1), name), field(t(27), group));
+      const templateGroups = groups.filter(([id]) => scenes(id).length);
+      if (templateGroups.length) form.append(holidayTemplates(templateGroups, openDraft));
+      const timing = ({
+        nl:["Scèneovergang", "Direct", "Wachttijd na muziekstart (ms)"],
+        en:["Scene transition", "Instant", "Delay after music starts (ms)"],
+        de:["Szenenübergang", "Sofort", "Verzögerung nach Musikstart (ms)"],
+        es:["Transición de escena", "Inmediata", "Espera tras iniciar la música (ms)"]
+      })[language()];
+      const fade = dropdown([["0",timing[1]],["500","0.5 s"],["1000","1 s"],["2000","2 s"]], String(draft.fade_ms || 0));
+      fade.onchange = () => { draft.fade_ms = Number(fade.value); };
+      form.append(field(timing[0], fade));
       const music = node("fieldset", "", "lighting-show-music");
       music.append(node("legend", labels[2]), node("p", labels[11]));
       const playerChoices = players.map(item => [item.id, item.name]);
@@ -482,31 +674,46 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         const preview = action(({nl:"Test muziek", en:"Test music", de:"Musik testen", es:"Probar música"})[language()], () => {
           change({action: "preview_music", music: draft.music}, showStatus);
         }, !media.value.trim());
-        music.append(field(labels[4], media), field(labels[5], type), preview);
+        const delay = Object.assign(node("input"), {type:"number", min:0, max:10000, step:1,
+          required:true, value:draft.music.delay_ms || 0});
+        delay.oninput = () => { draft.music.delay_ms = delay.valueAsNumber; };
+        music.append(field(labels[4], media), field(labels[5], type), field(timing[2], delay), preview);
       }
       form.append(music);
-      const duration = node("span");
+      const duration = node("span", "", "show-duration");
+      const tracks = node("div", "", "show-tracks");
       const updateDuration = () => {
-        const total = draft.steps.reduce((sum, step) => sum + (step.seconds || 0), 0);
+        tracks.replaceChildren(showTimeline(draft.steps, draft.group, true));
+        const total = draft.steps.reduce((sum, step) => sum + clamp(step.seconds || 0, 0, 300), 0);
         duration.textContent = Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
       };
       updateDuration();
       const timeline = node("div", "", "lighting-heading");
       timeline.append(node("h3", labels[1]), duration);
-      form.append(timeline);
+      form.append(timeline, tracks);
       const available = scenes(draft.group);
       draft.steps.forEach((step, index) => {
         const row = node("div", "", "lighting-controls lighting-show-step");
         const target = dropdown(groups, step.group || draft.group, t(27));
         target.setAttribute("aria-label", t(27));
         target.onchange = () => {
+          delete step.effect;
           step.group = target.value;
-          step.scene = scenes(target.value)[0]?.[0] || "";
+          delete step.scene;
+          if (scenes(target.value).length) step.scene = scenes(target.value)[0][0];
+          else step.effect = effects[target.value]?.[0];
           renderShows();
         };
-        const scene = dropdown(scenes(step.group || draft.group), step.scene, t(2));
+        const room = step.group || draft.group;
+        const options = (effects[room] || []).map(key => [key, winterNames()[Number(key === "tree")]]);
+        const scene = dropdown([...scenes(room), ...options], step.effect || step.scene, t(2));
         scene.required = true;
-        scene.onchange = () => { step.scene = scene.value; };
+        scene.onchange = () => {
+          delete step.scene;
+          delete step.effect;
+          step[effects[room]?.includes(scene.value) ? "effect" : "scene"] = scene.value;
+          updateDuration();
+        };
         const seconds = node("input");
         Object.assign(seconds, {type: "number", min: "1", max: "300", required: true, value: step.seconds});
         seconds.oninput = () => { step.seconds = seconds.valueAsNumber; updateDuration(); };
@@ -515,7 +722,11 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
           [draft.steps[index], draft.steps[next]] = [draft.steps[next], draft.steps[index]];
           renderShows();
         };
-        row.append(node("strong", String(index + 1)), field(t(27), target), field(t(2), scene), field(t(3), seconds),
+        row.append(node("strong", String(index + 1)), field(t(27), target), field(options.length ? t(2) + " / " + g(0) : t(2), scene), field(t(3), seconds),
+          action(mappingLabels()[11], () => {
+            draft.steps.splice(index + 1, 0, {...step});
+            renderShows();
+          }, draft.steps.length >= maxSteps),
           action(t(5), () => move(-1), index === 0),
           action(t(6), () => move(1), index === draft.steps.length - 1),
           action(t(7), () => { draft.steps.splice(index, 1); renderShows(); }));
@@ -525,9 +736,9 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       const submit = node("button", t(8));
       submit.type = "submit";
       controls.append(action(t(4), () => {
-        draft.steps.push({group: draft.group, scene: available[0][0], seconds: 3});
+        draft.steps.push({group: draft.group, seconds: 3, ...(available.length ? {scene:available[0][0]} : {effect:effects[draft.group][0]})});
         renderShows();
-      }, !available.length || draft.steps.length >= maxSteps), submit);
+      }, draft.steps.length >= maxSteps), submit);
       if (draft.id) controls.append(action(t(28), () => {
         draft = {name: "", group: "", steps: []};
         renderShows();
@@ -560,7 +771,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
     if (isPlaying()) header.append(action(t(10), () => change({action: "stop"}, showStatus), playback.state === "stopping"));
     const editor = node("div", "", "lighting-show-editor");
     editor.append(form, list);
-    showSection.replaceChildren(header, node("p", t(26)), showStatus, reports[0], editor);
+    showSection.replaceChildren(header, node("p", t(26)), showStatus, reports[0], calendarPanel(), editor);
     if (legacyShows.length || legacyLayout.photo) showSection.append(action(msg(2), () => migrate()));
   }
 
@@ -573,6 +784,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       const image = new Image();
       image.src = source;
       await image.decode();
+      if (image.naturalWidth * image.naturalHeight > 50000000) throw new Error("invalid_photo");
       const canvas = node("canvas");
       const scale = Math.min(1, 1280 / Math.max(image.naturalWidth, image.naturalHeight));
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -725,8 +937,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
   }
 
   let showCeilings = false;
-  let ceilingRoom = "";
-  let ceilingLamp = "";
+  const surfaceSelection = {ceiling:{}, floor:{}};
   let planResize;
   let planGeneration = 0;
   let planWall;
@@ -734,7 +945,8 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
   let treeRoom;
   let treeEditorOpen = false;
   let savingPlan = false;
-  const camera = {yaw: 28, pitch: -15, zoom: null};
+  const camera = {yaw: 28, pitch: -34, zoom: null, x:0, y:0, pan:false};
+  let alignWalls = false;
   const planPath = "lighting/projects/overview";
   const roomLabel = (room, names) => names?.[room] || v(12) + " " + (room + 1);
   const wallPixelsPerMeter = 65;
@@ -824,7 +1036,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         const original = walls.find(wall => wall.id === face.dataset.wall);
         if (!original) continue;
         const editing = original.id === selectedWall && original.slot === Number(destination.value) && validCoordinates();
-        face.style.transform = wallTransform(original.slot, editing ? (custom ? transform() : null) : original.placement,
+        face.style.transform = wallTransform(original.slot, editing && custom ? transform() : alignWalls || editing ? null : original.placement,
           roomFootprint(walls, Math.floor(original.slot / 4)));
       }
     };
@@ -1008,6 +1220,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         if (!plan.hidden) renderHouse3d(updated);
       };
       if (walls.length && snapshot.revision) floorPlan.append(planPlacement(snapshot, walls, update, true));
+      let syncPosition;
       if (snapshot.revision && ids.length > 1) {
         const [heading, move] = ({
           nl:["Plattegrond van het huis", "Verplaats kamer"], en:["Whole-house plan", "Move room"],
@@ -1021,6 +1234,33 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         const left = Math.min(...boxes.map(b => b.x_m - b.width / 2)) - 5;
         const top = Math.min(...boxes.map(b => b.z_m - b.depth / 2)) - 5;
         const pixels = 32;
+        const editor = node("form", "", "lighting-controls house-coordinates");
+        const room = dropdown(ids.map(id => [String(id), roomName(id)]), String(floorRoom));
+        const coordinate = () => Object.assign(node("input"), {type:"number", required:true, min:-40, max:40, step:.01});
+        const x = coordinate(), z = coordinate();
+        const tiles = new Map();
+        const focusRoom = () => {
+          const tile = tiles.get(Number(room.value)).button;
+          map.scrollTo(tile.offsetLeft - map.clientWidth / 2, tile.offsetTop - map.clientHeight / 2);
+          tile.focus({preventScroll:true});
+        };
+        syncPosition = id => {
+          const {box} = tiles.get(id);
+          room.value = String(id);
+          x.value = box.x_m;
+          z.value = box.z_m;
+          for (const [key, tile] of tiles) tile.button.setAttribute("aria-pressed", String(key === id));
+        };
+        room.onchange = () => { selectRoom(Number(room.value)); focusRoom(); };
+        const save = node("button", t(8));
+        save.type = "submit";
+        editor.onsubmit = event => {
+          event.preventDefault();
+          tiles.get(Number(room.value)).moveRoom(x.valueAsNumber, z.valueAsNumber);
+        };
+        editor.append(field(v(12), room), field("X (m)", x), field("Z (m)", z),
+          action(({nl:"Centreren",en:"Center",de:"Zentrieren",es:"Centrar"})[language()], focusRoom), save);
+        map.before(editor);
         view.style.width = Math.ceil(pixels * (Math.max(...boxes.map(b => b.x_m + b.width / 2)) - left + 5)) + "px";
         view.style.height = Math.ceil(pixels * (Math.max(...boxes.map(b => b.z_m + b.depth / 2)) - top + 5)) + "px";
         for (const box of boxes) {
@@ -1041,12 +1281,15 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
               else { draw(box.x_m, box.z_m); status.textContent = t(25); }
             } finally { savingPlan = false; }
           };
+          tiles.set(box.id, {box, button, moveRoom});
           const adjusted = (dx, dz) => [box.x_m + dx, box.z_m + dz].map(value => clamp(Math.round(value * 4) / 4, -40, 40));
           button.onkeydown = event => {
             const offset = {ArrowLeft:[-.25,0],ArrowRight:[.25,0],ArrowUp:[0,-.25],ArrowDown:[0,.25]}[event.key];
             if (!offset) return;
             event.preventDefault();
-            moveRoom(...adjusted(...offset));
+            const delta = event.shiftKey ? .05 : .25;
+            moveRoom(...offset.map((value, i) => clamp(Math.round(([box.x_m, box.z_m][i] +
+              Math.sign(value) * delta) * 100) / 100, -40, 40)));
           };
           button.onpointerdown = event => {
             if (!event.isPrimary || event.button !== 0 || gesture || savingPlan) return;
@@ -1074,6 +1317,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       floorPlan.append(areas, lamps);
       function selectRoom(id) {
         floorRoom = id;
+        syncPosition?.(id);
         for (const button of areas.querySelectorAll("[data-room]")) {
           button.setAttribute("aria-pressed", String(Number(button.dataset.room) === id));
         }
@@ -1257,7 +1501,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
     });
   }
 
-  function planLight(light, point, pins, save, layer, wallId) {
+  function planLight(light, point, pins, save, surface, wallId) {
     const [x, y, size = defaultSize, advance = 0, angle = 0, customWidth] = point;
     const item = node("span", "", "house-3d-light");
     item.dataset.wall = wallId;
@@ -1276,23 +1520,21 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       const projection = wallProjection(pins);
       item.hidden = !projection;
       if (!projection) return;
-      const [left, top, width] = placement;
-      const [cx, cy] = projection.toScreen(left, top);
-      const extent = span => {
-        const [ax, ay] = projection.toScreen(left - span / 2, top);
-        const [bx, by] = projection.toScreen(left + span / 2, top);
-        return Math.max(14, Math.hypot(bx - ax, by - ay));
-      };
-      const projectedWidth = extent(customWidth ?? width);
-      const bounds = layer.getBoundingClientRect();
-      Object.assign(item.style, {left: cx - bounds.left + "px", top: cy - bounds.top + "px",
-        width: projectedWidth + "px", aspectRatio: customWidth === undefined ? "1" : String(projectedWidth / extent(width))});
+      const [left, top, size] = placement;
+      const width = surface.clientWidth;
+      const height = surface.clientHeight;
+      Object.assign(item.style, {
+        left: left + "%",
+        top: top + "%",
+        width: (customWidth ?? size) + "%",
+        height: size * width / height + "%",
+      });
     };
     const display = values => {
       placement = values;
       position();
     };
-    layer.append(item);
+    surface.append(item);
     const commit = values => save(light.id, [...values, advance, angle, ...(customWidth === undefined ? [] : [customWidth])]);
     for (const control of [marker, handle]) {
       const resize = control === handle;
@@ -1372,8 +1614,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       scene.tabIndex = 0;
       scene.setAttribute("aria-label", v(0));
       const world = node("div", "", "house-3d-world");
-      const layer = node("div", "", "house-3d-lights");
-      scene.append(world, layer);
+      scene.append(world);
       const lightPositions = [];
       const groups = inventory?.spatial_groups || {};
       const lights = new Map((inventory?.lights || []).map(light => [light.id, light]));
@@ -1390,7 +1631,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       const visibleTrees = visibleRooms.map(room => trees[room]).filter(Boolean);
       const heightSpan = Math.max(160, ...visibleWalls.map(wall => (wall.dimensions?.height_m || 0) * wallPixelsPerMeter),
         ...visibleTrees.map(tree => tree.height_m * wallPixelsPerMeter));
-      const positionSpan = Math.max(roomSpan, ...visibleWalls.map(wall => wall.placement
+      const positionSpan = Math.max(roomSpan, ...visibleWalls.map(wall => !alignWalls && wall.placement
         ? wallPixelsPerMeter * 2 * Math.hypot(wall.placement.x_m, wall.placement.z_m) + (wall.dimensions?.width_m ?? 4) * wallPixelsPerMeter
         : 0), ...visibleTrees.map(tree =>
         wallPixelsPerMeter * (2 * Math.hypot(tree.x_m, tree.z_m) + tree.height_m * treeWidthRatio)));
@@ -1403,8 +1644,12 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       const center = axis => (Math.max(...boxes.map(box => box[axis])) + Math.min(...boxes.map(box => box[axis]))) / 2;
       const centerX = shared ? center("x_m") : 0, centerZ = shared ? center("z_m") : 0;
       const spread = shared ? Math.max(...boxes.map(box => Math.max(Math.abs(box.x_m - centerX), Math.abs(box.z_m - centerZ)))) * wallPixelsPerMeter * 2 : 0;
-      const fit = Math.min(1, 260 / positionSpan, 520 / (positionSpan + spread), 520 / (columns * positionSpan),
-        520 / (rows * positionSpan), 290 / heightSpan);
+      const horizontalSpan = shared ? positionSpan + spread : columns * (positionSpan + 22) - 22;
+      const depthSpan = shared ? positionSpan + spread : rows * (positionSpan + 22) - 22;
+      const fit = () => Math.min(
+        scene.clientWidth * .76 / Math.hypot(horizontalSpan, depthSpan),
+        scene.clientHeight * .74 / Math.hypot(depthSpan, heightSpan)
+      );
       const faces = [];
       const ceilings = [];
       for (const [index, roomId] of visibleRooms.entries()) {
@@ -1425,24 +1670,26 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         room.append(floor);
         const roomWalls = layoutWalls.filter(wall => Math.floor(wall.slot / 4) === roomId);
         const ceiling = node("div", "", "house-3d-floor house-3d-ceiling");
-        ceiling.setAttribute("aria-hidden", "true");
         ceiling.hidden = !showCeilings;
         const ceilingHeight = Math.max(0, ...roomWalls.map(wall => (wall.dimensions?.height_m ?? 160 / wallPixelsPerMeter) * wallPixelsPerMeter));
         Object.assign(ceiling.style, {width: floor.style.width, height: floor.style.height, left: floor.style.left,
           top: (160 - ceilingHeight - floorDepth / 2) + "px"});
         room.append(ceiling);
         ceilings.push(ceiling);
-        const ceilingPins = spatialPins(ceiling);
-        for (const [id, point] of wallPoints(snapshot.ceiling_lights?.[roomId] || [])) {
-          const light = lights.get(id);
-          if (light) lightPositions.push(planLight(light, point, ceilingPins,
-            (key, next) => saveCeiling(roomId, key, next), layer, "ceiling-" + roomId));
+        for (const [surface, element] of [["ceiling", ceiling], ["floor", floor]]) {
+          const pins = spatialPins(element);
+          for (const [id, point] of wallPoints(snapshot[surface + "_lights"]?.[roomId] || [])) {
+            const light = lights.get(id);
+            if (light) lightPositions.push(planLight(light, point, pins,
+              (key, next) => saveSurface(surface, roomId, key, next), element, surface + "-" + roomId));
+          }
         }
         for (const wall of roomWalls) {
           const face = node("div", "", "house-3d-wall");
           face.dataset.wall = wall.id;
-          face.style.transform = wallTransform(wall.slot, wall.placement, footprint);
-          if (roomWalls.length === 4) faces.push([face, wall.placement?.angle ?? wall.slot % 4 * 90]);
+          face.style.transform = wallTransform(wall.slot, alignWalls ? null : wall.placement, footprint);
+          const angle = !alignWalls && wall.placement ? wall.placement.angle : wall.slot % 4 * 90;
+          faces.push({face, angle, enclosed:roomWalls.length === 4});
           const name = wall.name || (wallLabels[language()] || wallLabels.nl)[1];
           if (wall.dimensions) {
             const width = wall.dimensions.width_m * wallPixelsPerMeter;
@@ -1485,7 +1732,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
             };
             for (const [id, point] of wallPoints(wall.points)) {
               const light = lights.get(id);
-              if (light) lightPositions.push(planLight(light, point, pins, save, layer, wall.id));
+              if (light) lightPositions.push(planLight(light, point, pins, save, face, wall.id));
             }
           }
           room.append(face);
@@ -1501,26 +1748,36 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       }
       if (snapshot.revision) plan.append(treePlacement({...snapshot, room_names: roomNames}, treeModels));
       const zoom = node("input");
-      const initialZoom = roomCount === 1 ? 76 : 54;
-      Object.assign(zoom, {type: "range", min: 35, max: 125, value: camera.zoom ?? initialZoom});
+      const initialZoom = 100;
+      Object.assign(zoom, {type: "range", min: 35, max: 200, value: camera.zoom ?? initialZoom});
       const positionLights = () => lightPositions.forEach(position => position());
       const rotate = () => {
-        camera.pitch = clamp(camera.pitch, -75, 75);
-        for (const [face, angle] of faces) {
-          face.classList.toggle("house-3d-cutaway", Math.cos((camera.yaw + angle) * Math.PI / 180) > .15);
+        camera.pitch = clamp(camera.pitch, -90, 75);
+        for (const {face, angle, enclosed} of faces) {
+          const facing = Math.cos((camera.yaw + angle) * Math.PI / 180);
+          face.classList.toggle("house-3d-cutaway", enclosed && facing > .15);
+          face.classList.toggle("house-3d-reverse", facing < 0);
         }
-        world.style.transform = "rotateX(" + camera.pitch + "deg) rotateY(" + camera.yaw + "deg) scale(" + (Number(zoom.value) / 100 * fit) + ")";
+        const scale = Number(zoom.value) / 100 * fit();
+        world.style.translate = camera.x + "px " + camera.y + "px";
+        world.style.transform = "rotateX(" + camera.pitch + "deg) rotateY(" + camera.yaw + "deg) scale3d(" + [scale, scale, scale].join(",") + ")";
         positionLights();
       };
       zoom.oninput = () => { camera.zoom = Number(zoom.value); rotate(); };
       let drag;
       scene.onpointerdown = event => {
-        if (event.button !== 0) return;
-        drag = [event.clientX, event.clientY, camera.yaw, camera.pitch];
+        if (event.button !== 0 || event.target.closest("button")) return;
+        drag = [event.clientX, event.clientY, camera.yaw, camera.pitch, camera.x, camera.y, camera.pan || event.shiftKey];
         scene.setPointerCapture(event.pointerId);
       };
       scene.onpointermove = event => {
         if (!drag) return;
+        if (drag[6]) {
+          camera.x = drag[4] + event.clientX - drag[0];
+          camera.y = drag[5] + event.clientY - drag[1];
+          rotate();
+          return;
+        }
         camera.yaw = drag[2] + (event.clientX - drag[0]) * .5;
         camera.pitch = drag[3] - (event.clientY - drag[1]) * .5;
         rotate();
@@ -1530,24 +1787,35 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         const offset = {ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12]}[event.key];
         if (!offset) return;
         event.preventDefault();
-        camera.yaw += offset[0]; camera.pitch += offset[1]; rotate();
+        if (camera.pan || event.shiftKey) {
+          camera.x += offset[0] * 2;
+          camera.y += offset[1] * 2;
+        } else {
+          camera.yaw += offset[0];
+          camera.pitch += offset[1];
+        }
+        rotate();
       };
       const controls = node("div", "", "lighting-controls");
+      const pan = Object.assign(node("input"), {type:"checkbox", checked:camera.pan});
+      pan.onchange = () => { camera.pan = pan.checked; };
+      controls.append(field(({nl:"Beeld verschuiven",en:"Pan view",de:"Ansicht verschieben",es:"Desplazar vista"})[language()], pan));
       if (rooms.length > 1) {
         const roomFilter = dropdown([["", v(17)], ...rooms.map(room => [String(room), roomLabel(room, roomNames)])], planRoom);
         roomFilter.onchange = () => {
           planRoom = roomFilter.value;
+          camera.x = camera.y = 0;
           renderHouse3d(snapshot);
           plan.querySelector(".house-3d-room-filter")?.focus();
         };
         roomFilter.className = "house-3d-room-filter";
         controls.append(field(v(12), roomFilter));
       }
-      async function saveCeiling(room, light, point) {
+      async function saveSurface(surface, room, light, point) {
         if (busy || savingPlan) return;
         savingPlan = true;
         try {
-          const updated = await api(planPath + "/ceiling", {room, light, point, revision:snapshot.revision});
+          const updated = await api(planPath + "/" + surface, {room, light, point, revision:snapshot.revision});
           if (!plan.hidden) renderHouse3d(updated, planEdit(1), null);
           if (!floorPlan.hidden) renderFloorPlan(updated);
         } catch (error) {
@@ -1561,37 +1829,64 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         positionLights();
       };
       controls.append(field(({nl:"Plafond tonen",en:"Show ceiling",de:"Decke anzeigen",es:"Mostrar techo"})[language()] || "Show ceiling", ceilingToggle));
+      const viewLabels = ({
+        nl: ["Bovenaanzicht", "Wanden automatisch uitlijnen"],
+        en: ["Top view", "Automatically align walls"],
+        de: ["Draufsicht", "Wände automatisch ausrichten"],
+        es: ["Vista superior", "Alinear paredes automáticamente"],
+      })[language()] || ["Top view", "Automatically align walls"];
+      controls.append(action(viewLabels[0], () => {
+        Object.assign(camera, {yaw: 0, pitch: -90});
+        rotate();
+      }));
+      if (layoutWalls.some(wall => wall.placement)) {
+        const automatic = Object.assign(node("input"), {type: "checkbox", checked: alignWalls});
+        automatic.onchange = () => {
+          alignWalls = automatic.checked;
+          renderHouse3d(snapshot, undefined, ".house-3d-auto-align");
+        };
+        automatic.className = "house-3d-auto-align";
+        controls.append(field(viewLabels[1], automatic));
+      }
       controls.append(action(v(4), () => { camera.yaw -= 30; rotate(); }), action(v(5), () => { camera.yaw += 30; rotate(); }),
         field(v(3), zoom), action(v(18), () => {
-          Object.assign(camera, {yaw: 28, pitch: -15, zoom: null});
+          Object.assign(camera, {yaw: 28, pitch: -34, zoom: null, x:0, y:0, pan:false});
+          pan.checked = false;
           zoom.value = initialZoom;
           rotate();
         }));
       status.textContent = [message, v(2), planEdit(0), !visibleTrees.length && !layoutWalls.some(wall => wall.photo_version || wall.dimensions) && v(6)].filter(Boolean).join(" ");
       plan.append(controls, scene);
       const ceilingRooms = visibleRooms.filter(id => layoutWalls.some(wall => Math.floor(wall.slot / 4) === id));
-      if (snapshot.revision && ceilingRooms.length && lights.size) {
-        const words = ({
+      const surfaces = snapshot.revision && ceilingRooms.length && lights.size ? ["ceiling", "floor"] : [];
+      for (const surface of surfaces) {
+        const selection = surfaceSelection[surface];
+        const words = surface === "floor" ? ({
+          nl:["Vloerlampen", "Kamer voor vloerlamp", "Vloerlamp", "Plaats op vloer", "Verwijder van vloer"],
+          en:["Floor lights", "Room for floor light", "Floor light", "Place on floor", "Remove from floor"],
+          de:["Bodenlampen", "Raum für Bodenlampe", "Bodenlampe", "Auf Boden platzieren", "Vom Boden entfernen"],
+          es:["Luces de suelo", "Habitación de la luz de suelo", "Luz de suelo", "Colocar en suelo", "Quitar del suelo"],
+        })[language()] : ({
           nl:["Plafondlampen", "Kamer voor plafondlamp", "Plafondlamp", "Plaats op plafond", "Verwijder van plafond"],
           en:["Ceiling lights", "Room for ceiling light", "Ceiling light", "Place on ceiling", "Remove from ceiling"],
           de:["Deckenlampen", "Raum", "Lampe", "An Decke platzieren", "Von Decke entfernen"],
           es:["Luces de techo", "Habitación", "Luz", "Colocar en el techo", "Quitar del techo"],
         })[language()] || ["Ceiling lights", "Room", "Light", "Place on ceiling", "Remove from ceiling"];
-        const room = dropdown(ceilingRooms.map(id => [String(id), roomLabel(id, roomNames)]), ceilingRoom);
+        const room = dropdown(ceilingRooms.map(id => [String(id), roomLabel(id, roomNames)]), selection.room);
         if (!room.value) room.selectedIndex = 0;
-        const lamp = dropdown([...lights].map(([id, light]) => [id, light.name]), ceilingLamp);
+        const lamp = dropdown([...lights].map(([id, light]) => [id, light.name]), selection.lamp);
         if (!lamp.value) lamp.selectedIndex = 0;
         const edit = node("div", "", "lighting-controls");
-        const hasLamp = () => wallPoints(snapshot.ceiling_lights?.[room.value] || []).has(lamp.value);
+        const hasLamp = () => wallPoints(snapshot[surface + "_lights"]?.[room.value] || []).has(lamp.value);
         const place = action(words[3], () => {
-          showCeilings = true;
+          if (surface === "ceiling") showCeilings = true;
           room.scrollIntoView({block:"nearest"});
-          saveCeiling(Number(room.value), lamp.value, [50,50,defaultSize]);
+          saveSurface(surface, Number(room.value), lamp.value, [50,50,defaultSize]);
         });
-        const remove = action(words[4], () => saveCeiling(Number(room.value), lamp.value, null));
+        const remove = action(words[4], () => saveSurface(surface, Number(room.value), lamp.value, null));
         const sync = () => {
-          ceilingRoom = room.value;
-          ceilingLamp = lamp.value;
+          selection.room = room.value;
+          selection.lamp = lamp.value;
           place.disabled = hasLamp();
           remove.disabled = !hasLamp();
         };
@@ -1601,7 +1896,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         plan.append(node("h4", words[0]), edit);
       }
       rotate();
-      planResize = new ResizeObserver(positionLights);
+      planResize = new ResizeObserver(rotate);
       planResize.observe(scene);
       if (message && focusSelector) plan.querySelector(focusSelector)?.focus();
     } catch {
@@ -1803,10 +2098,17 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
 
   const rgbFromHex = hex => hex.slice(1).match(/../g).map(value => parseInt(value, 16));
 
+  const winterNames = () => ({
+    nl:["Sneeuwgolf", "Kerstboomfinale"], en:["Snow wave", "Christmas tree finale"],
+    de:["Schneewelle", "Weihnachtsbaumfinale"], es:["Ola de nieve", "Final del árbol de Navidad"],
+  })[language()];
   function effectControls(stage) {
     const section = node("section", "", "house-effects");
     const controls = node("div", "", "lighting-controls");
-    const mode = dropdown([["sweep", e(0)], ["gradient", g(1)],
+    const winter = [["snow", winterNames()[0]]];
+    if (layout.roomPoints?.[0]?.[1].length >= 5) winter.push(["tree", winterNames()[1]]);
+    else if (sweep.mode === "tree") sweep.mode = "sweep";
+    const mode = dropdown([["sweep", e(0)], ["gradient", g(1)], ["rainbow", mappingLabels()[8]], ...winter,
       ...Object.entries(radialModes).map(([key, index]) => [key, radialText(index)])], sweep.mode);
     mode.setAttribute("aria-label", g(0));
     const direction = dropdown(Object.keys(directions).map((key, index) => [key, e(index + 2)]), sweep.direction);
@@ -1826,32 +2128,56 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
     const directionField = field(e(1), direction);
     const preview = node("input");
     Object.assign(preview, {type: "checkbox", checked: sweep.preview});
+    const room = Object.assign(node("input"), {type:"checkbox"});
+    const depth = {front:[2, 1], back:[2, -1]};
+    const depthLabels = ({
+      nl:["Naar voren", "Naar achteren"], en:["To front", "To back"],
+      de:["Nach vorne", "Nach hinten"], es:["Hacia delante", "Hacia atrás"],
+    })[language()];
+    room.onchange = () => {
+      if (room.checked) {
+        direction.add(new Option(depthLabels[0], "front"));
+        direction.add(new Option(depthLabels[1], "back"));
+      } else {
+        direction.length = Object.keys(directions).length;
+        direction.value = sweep.direction;
+      }
+      drawOrder();
+    };
     const summary = node("p");
     const play = action(t(9), () => {
       const gradient = sweep.mode === "gradient";
       if (!gradient && !speed.reportValidity()) return;
-      const rgb = rgbFromHex(sweep.color);
+      const rgb = ["snow", "tree", "rainbow"].includes(sweep.mode) ? [255, 0, 0] : rgbFromHex(sweep.color);
       const endRgb = rgbFromHex(sweep.end);
       if (!rgb.some(Boolean) || (gradient && !endRgb.some(Boolean))) {
         effectStatus.textContent = gradient ? g(7) : e(14);
         return;
       }
-      const command = {action: "spatial", revision: layout.revision, direction: sweep.direction,
+      const command = {action: "spatial", revision: layout.revision, direction: direction.value,
         color: rgb, delay: gradient ? 550 : Number(speed.value)};
       if (gradient) command.end_color = endRgb;
-      if (Object.hasOwn(radialModes, sweep.mode)) command.effect = sweep.mode;
+      if (room.checked) command.room_revision = layout.roomRevision;
+      if (["snow", "tree", "rainbow"].includes(sweep.mode) || Object.hasOwn(radialModes, sweep.mode)) command.effect = sweep.mode;
       return change(command, effectStatus);
     });
     const stop = action(t(10), () => change({action: "stop"}, effectStatus));
     function drawOrder() {
       const available = new Set((inventory.lights || []).filter(light => light.status !== "unavailable"
         && light.capabilities?.rgb && light.state?.on === true).map(light => light.id));
-      const [axis, sign] = directions[sweep.direction];
-      const points = wallPoints();
+      const tree = sweep.mode === "tree", snow = sweep.mode === "snow";
+      if (tree && !room.checked) {
+        room.checked = true;
+        room.onchange();
+        return;
+      }
+      room.disabled = tree;
+      const [axis, sign] = directions[direction.value] || depth[direction.value];
+      const points = wallPoints(room.checked ? layout.roomPoints : layout.points);
       const groups = inventory.spatial_groups || {};
       const claimed = new Set();
       const radial = Object.hasOwn(radialModes, sweep.mode);
-      const position = point => radial
+      const position = point => tree ? point[4] : snow ? point[1] + .18 * point[0] : radial
         ? (sweep.mode === "outward" ? 1 : -1) * ((point[0] - 50) ** 2 + (point[1] - 50) ** 2)
         : sign * point[axis];
       const ordered = [...points].sort((a, b) => position(a[1]) - position(b[1])).filter(([id]) => {
@@ -1860,26 +2186,30 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         return eligible.length > 0;
       });
       const gradient = sweep.mode === "gradient";
+      color.parentElement.hidden = snow || tree || sweep.mode === "rainbow";
       endField.hidden = gradientHelp.hidden = !gradient;
       speedField.hidden = gradient;
-      directionField.hidden = radial;
+      directionField.hidden = radial || snow || tree;
       radialHelp.hidden = !radial;
       const first = ordered[0]?.[1][axis];
       const span = ordered.at(-1)?.[1][axis] - first;
       const startRgb = rgbFromHex(sweep.color), endRgb = rgbFromHex(sweep.end);
-      const dispatch = radial ? ordered.map(([id, point], index) => ({id, point,
+      const dispatch = !gradient ? ordered.map(([id, point], index) => ({id, point,
         due: index * Number(speed.value) - (point[3] || 0)})).sort((a, b) => a.due - b.due)
         : ordered.map(([id, point]) => ({id, point}));
+      const palette = tree ? ["#ffc348", "#ff2d1c", "#20eb6e"] : ["#b9e1ff", "#ffffff", "#71b5ff"];
+      const hues = new Map(ordered.map(([id], index) => [id, snow || tree ? palette[index % 3] :
+        "hsl(" + index * 360 / ordered.length + " 100% 50%)"]));
       const numbers = new Map(dispatch.map(({id, point}, index) => {
         const ratio = span ? (point[axis] - first) / span : 0;
         const previewColor = startRgb.map((channel, i) => Math.round(channel + (endRgb[i] - channel) * ratio));
-        return [id, {number: index + 1, color: "rgb(" + previewColor.join(",") + ")"}];
+        return [id, {number: index + 1, color: tree || snow || sweep.mode === "rainbow" ? hues.get(id) : "rgb(" + previewColor.join(",") + ")"}];
       }));
       for (const marker of stage.querySelectorAll(".house-marker")) {
         const entry = numbers.get(marker.dataset.lamp);
         if (sweep.preview && entry) marker.dataset.order = entry.number;
         else delete marker.dataset.order;
-        if ((gradient || radial) && sweep.preview && entry) marker.style.setProperty("--gradient-preview", radial ? sweep.color : entry.color);
+        if ((tree || snow || gradient || radial || sweep.mode === "rainbow") && sweep.preview && entry) marker.style.setProperty("--gradient-preview", radial ? sweep.color : entry.color);
         else marker.style.removeProperty("--gradient-preview");
       }
       summary.textContent = e(8) + " · " + ordered.length + " / " + points.size;
@@ -1889,11 +2219,15 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
     }
     refreshEffectButtons = drawOrder;
     mode.onchange = () => { sweep.mode = mode.value; drawOrder(); };
-    direction.onchange = () => { sweep.direction = direction.value; drawOrder(); };
+    direction.onchange = () => {
+      if (directions[direction.value]) sweep.direction = direction.value;
+      drawOrder();
+    };
     preview.onchange = () => { sweep.preview = preview.checked; drawOrder(); };
     const colorLabel = {nl: "Kleur", en: "Colour", de: "Farbe", es: "Color"}[language()] || "Colour";
     controls.append(field(g(0), mode), directionField, field(colorLabel, color), endField, speedField,
       field(e(7), preview), play, stop);
+    if (layout.roomPoints?.length) controls.prepend(field(mappingLabels()[7], room));
     section.append(node("h3", g(0)), node("p", e(9)), gradientHelp, radialHelp, controls, summary, effectStatus, reports[1]);
     drawOrder();
     updatePlaybackStatus();
@@ -1921,6 +2255,119 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       }
     };
     return form;
+  }
+
+  const mappingLabels = () => ({
+    nl: ["Wandindeling", "Exporteren", "Importeren", "Deze indeling vervangt de huidige lampen op deze wand. Doorgaan?", "Foto rechtzetten", "Klik vanaf linksboven met de klok mee op de vier hoeken. De foto wordt bijgesneden.", "Annuleren", "Hele kamer inclusief plafond en vloer", "Regenboog", "Spiegel posities", "Lamp herkennen", "Stap kopiëren", "Geef eerst de afmetingen op en kalibreer vóór je lampen plaatst."],
+    en: ["Wall layout", "Export", "Import", "Replace the lights on this wall?", "Straighten photo", "Click the four corners clockwise from top left. The photo will be cropped.", "Cancel", "Whole room including ceiling and floor", "Rainbow", "Mirror positions", "Identify light", "Copy step", "Enter dimensions and calibrate before placing lights."],
+    de: ["Wandlayout", "Exportieren", "Importieren", "Lampen auf dieser Wand ersetzen?", "Foto ausrichten", "Oben links beginnen und vier Ecken im Uhrzeigersinn anklicken. Das Foto wird zugeschnitten.", "Abbrechen", "Ganzer Raum mit Decke und Boden", "Regenbogen", "Positionen spiegeln", "Lampe identifizieren", "Schritt kopieren", "Vor dem Platzieren Maße eingeben und kalibrieren."],
+    es: ["Diseño de pared", "Exportar", "Importar", "¿Reemplazar las luces de esta pared?", "Enderezar foto", "Marca las cuatro esquinas en sentido horario desde arriba a la izquierda. Se recortará la foto.", "Cancelar", "Habitación completa con techo y suelo", "Arcoíris", "Reflejar posiciones", "Identificar luz", "Copiar paso", "Introduce las medidas y calibra antes de colocar luces."],
+  })[language()];
+
+  function precisionControls(id, point) {
+    const [x, y, size = defaultSize, advance = 0, angle = 0, width] = point;
+    const label = g(3);
+    const form = node("form", "", "house-precision");
+    const number = (caption, value, min, max, step = 1) => {
+      const input = Object.assign(node("input"), {type:"number", required:true, min, max, step, value});
+      form.append(field(caption, input));
+      return input;
+    };
+    const left = number("X (%)", x, 0, 100, "any");
+    const top = number("Y (%)", y, 0, 100, "any");
+    const rotation = number("↻ (°)", angle, -180, 180);
+    const latency = number(label, advance, 0, 1000);
+    const quarter = action("+90°", () => {
+      rotation.value = ((rotation.valueAsNumber + 270) % 360) - 180;
+    });
+    const save = node("button", t(8));
+    save.type = "submit";
+    form.append(quarter, save, node("small", g(4)));
+    form.onsubmit = event => {
+      event.preventDefault();
+      const half = (width ?? 0) / 2;
+      const next = [clamp(left.valueAsNumber, half, 100 - half), top.valueAsNumber, size,
+        latency.valueAsNumber, rotation.valueAsNumber];
+      if (width !== undefined) next.push(width);
+      saveWallPoint(id, next, id);
+    };
+    return form;
+  }
+
+  function mappingTools(lights) {
+    const labels = mappingLabels();
+    const tools = node("details", "", "house-mapping");
+    const row = node("div", "", "lighting-controls");
+    tools.append(node("summary", labels[0]), row);
+    const download = action(labels[1], () => {
+      const points = [...layout.points];
+      const devices = points.map(([id]) => {
+        const {model, firmware, product_code} = lights.get(id) || {};
+        return {id, model: model || product_code, firmware};
+      });
+      const json = JSON.stringify({version: 1, dimensions: layout.dimensions, points, devices}, null, 2);
+      const link = node("a");
+      link.href = URL.createObjectURL(new Blob([json], {type:"application/json"}));
+      link.download = "wall-layout.json";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }, !layout.points.size);
+    const file = node("input");
+    Object.assign(file, {type:"file", accept:".json,application/json"});
+    file.onchange = async () => {
+      const source = file.files[0];
+      if (!source) return;
+      const wall = wallId, revision = layout.revision;
+      file.value = "";
+      try {
+        if (source.size > 512 * 1024) throw new Error();
+        const value = JSON.parse(await source.text());
+        if (value.version !== 1 || !Array.isArray(value.points) || !value.points.length) throw new Error();
+        if (wall === wallId && window.confirm(labels[3])) {
+          await change({action:"layout", revision, mapping_version:1, points:value.points,
+            dimensions:value.dimensions}, spatialStatus);
+        }
+      } catch {
+        spatialStatus.textContent = t(25);
+      }
+    };
+    row.append(download, field(labels[2], file));
+    if (layout.points.size) row.append(action(labels[9], () => {
+      const mirrored = new Map();
+      for (const [id, point] of layout.points) {
+        const next = point.slice();
+        next[0] = 100 - point[0];
+        if (point.length > 4) next[4] = -point[4];
+        mirrored.set(id, next);
+      }
+      return updateLayout(mirrored);
+    }));
+    return tools;
+  }
+
+  function calibration(stage, photo, coordinates, toolbar) {
+    const labels = mappingLabels();
+    if (layout.points.size || !layout.dimensions) {
+      toolbar.append(node("small", labels[12]));
+      return;
+    }
+    const start = action(labels[4], () => {
+      const corners = [];
+      const message = node("p", labels[5]);
+      const save = action(t(8), () => change({action:"calibrate", revision:layout.revision, corners}, spatialStatus), true);
+      toolbar.replaceChildren(message, save, action(labels[6], () => renderSpatial()));
+      stage.closest(".house-editor").querySelector("aside").hidden = true;
+      photo.onclick = event => {
+        const at = coordinates(event);
+        if (!at || corners.length >= 4) return;
+        corners.push(at);
+        const pin = node("span", String(corners.length), "house-corner");
+        Object.assign(pin.style, {left:at[0]+"%", top:at[1]+"%"});
+        stage.append(pin);
+        save.disabled = corners.length !== 4;
+      };
+    });
+    toolbar.append(start);
   }
 
   function renderSpatial(focusId) {
@@ -1955,7 +2402,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       }
     };
     const toolbar = node("div", "", "lighting-controls");
-    toolbar.append(field(t(18), upload));
+    toolbar.append(field(t(18), upload), mappingTools(lights));
     if (legacyLayout.photo) toolbar.append(action(msg(2), () => migrate(spatialStatus)));
     const dimensions = dimensionsForm();
     if (!layout.photoVersion && !layout.dimensions) {
@@ -1988,6 +2435,7 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
       const at = wallCoordinates(event);
       if (at && selected && lights.has(selected)) place(selected, at);
     };
+    if (layout.photoVersion) calibration(stage, photo, wallCoordinates, toolbar);
     const cards = node("div", "", "house-lamp-list");
     let focus;
     for (const light of lights.values()) {
@@ -2039,13 +2487,48 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
     }
     if (!lights.size) cards.append(node("p", h(3)));
     const panel = node("aside", "", "house-lamp-panel");
-    panel.append(node("h3", h(1)), cards);
+    panel.append(node("h3", h(1)));
+    if (lights.size > 6) {
+      const search = node("input");
+      search.type = "search";
+      search.placeholder = ({nl:"Lamp zoeken", en:"Find a light", de:"Lampe suchen", es:"Buscar luz"})[language()];
+      search.setAttribute("aria-label", search.placeholder);
+      search.oninput = () => {
+        for (const card of cards.children) {
+          card.hidden = !card.textContent.toLowerCase().includes(search.value.trim().toLowerCase());
+        }
+      };
+      panel.append(search);
+    }
+    panel.append(cards);
     const selectedLight = lights.get(selected);
+    if (selectedLight && placements.has(selected)) panel.append(precisionControls(selected, placements.get(selected)));
     if (layout.photoVersion) toolbar.append(action(t(23), () => {
       if (window.confirm(t(23) + "?")) return updateLayout(new Map(), {photo: null});
     }));
     if (selectedLight && !placements.has(selected)) {
       panel.append(action(t(20), () => setPosition(selected, 50, 50)));
+    }
+    const twinkly = selectedLight?.provider === "twinkly";
+    if (twinkly || (["hue", "govee"].includes(selectedLight?.provider) && selectedLight.capabilities?.power)) {
+      const identify = action(mappingLabels()[10], async () => {
+        identify.disabled = true;
+        try {
+          if (twinkly) {
+            const [type, key] = JSON.parse(selectedLight.id);
+            const target = type === "group" ? {group:key.slice("twinkly:".length)} : {device:key};
+            await api("physical-test", {...target, test:"identify"});
+          } else {
+            await api("lighting/" + selectedLight.provider + "-test", {test:"identify", id:selectedLight.id});
+          }
+          spatialStatus.textContent = mappingLabels()[10] + " · " + selectedLight.name;
+        } catch {
+          spatialStatus.textContent = t(25);
+        } finally {
+          identify.disabled = false;
+        }
+      }, selectedLight.status === "unavailable" || isPlaying());
+      panel.append(identify);
     }
     const editor = node("div", "", "house-editor");
     const canvas = node("div", "", "house-canvas");

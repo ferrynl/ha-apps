@@ -15,7 +15,7 @@ CAPABILITY = {"power": "power", "brightness": "brightness", "color": "rgb", "tem
 MAX_MEMBERS = 128
 MAX_GROUPS = 40
 MAX_SCENES = 40
-PROVIDERS = ("twinkly", "hue", "govee")
+PROVIDERS = ("twinkly", "hue", "govee", "matter")
 COMMAND_SNAPSHOT_SECONDS = 45
 
 
@@ -78,9 +78,11 @@ class Lighting:
                           "color": device.last_color if device.mode == "color" else None},
             }
 
+        if not getattr(self.controller, "matter_entities", ""):
+            providers = tuple(p for p in providers if p != "matter")
         inventories = await asyncio.gather(*(self.provider_inventory(brand) for brand in providers),
                                            return_exceptions=True)
-        connections = {}
+        connections = {"matter": []} if "matter" not in providers else {}
         for brand, records in zip(providers, inventories):
             if isinstance(records, ERRORS):
                 connections[brand] = None
@@ -90,7 +92,8 @@ class Lighting:
             connections[brand] = [{field: row[field] for field in ("id", "address", "status")} for row in records]
             for row in records:
                 if brand == "govee":
-                    profile = govee_profile({"device": row["id"], "sku": row.get("sku")}, row.get("report"))
+                    profile = govee_profile({"device": row["id"], "sku": row.get("sku"),
+                                              "wifiSoftVersion": row.get("firmware")}, row.get("report"))
                     profiles = [profile]
                 else:
                     profiles = row["lights"]
@@ -240,13 +243,47 @@ class Lighting:
         groups = self.store.load_groups()
         return all(
             step.get("group", group) in groups
-            and scenes.get(step["scene"], {}).get("group") == step.get("group", group)
+            and (step.get("effect") in ("snow", "tree") or
+                 scenes.get(step["scene"], {}).get("group") == step.get("group", group))
             for step in show["steps"]
         )
 
-    async def run_scene(self, identifier, expected_group=None, provider="all"):
+    async def fade_scene(self, source, scene, lights, members, duration, stop):
+        # Only interpolate properties explicitly set by both scenes.
+        fields = [field for field in ("brightness", "color")
+                  if field in source and field in scene and source[field] != scene[field]]
+        if not fields or not source["on"] or not scene["on"] or source["group"] != scene["group"]:
+            return
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        frames = max(2, round(duration * 4))
+        for index in range(1, frames + 1):
+            remaining = start + duration * index / frames - loop.time()
+            if remaining <= 0:
+                continue
+            try:
+                await asyncio.wait_for(stop.wait(), remaining)
+                return
+            except TimeoutError:
+                pass
+            if index == frames or stop.is_set():
+                break
+            def mix(a, b):
+                return round(a + (b - a) * index / frames)
+            for field in fields:
+                if stop.is_set():
+                    return
+                a, b = source[field], scene[field]
+                value = [mix(x, y) for x, y in zip(a, b)] if field == "color" else mix(a, b)
+                if field == "color" and not any(value):
+                    continue
+                await asyncio.gather(*(self.send(key, lights.get(key), field, value) for key in members))
+
+    async def run_scene(self, identifier, expected_group=None, provider="all", *,
+                        previous=None, duration=0, stop=None):
         async with self.control_lock:
-            scene = self.store.load_scenes().get(identifier)
+            scenes = self.store.load_scenes()
+            scene = scenes.get(identifier)
             if scene is None:
                 raise web.HTTPNotFound()
             scene = scene_settings(scene)
@@ -261,10 +298,14 @@ class Lighting:
             if self.music.members.intersection(members):
                 await self.music.stop()
             lights = await self.command_lights(members, provider)
+            if previous in scenes and duration and stop is not None:
+                await self.fade_scene(scene_settings(scenes[previous]), scene, lights, members, duration, stop)
             commands = [("power", scene["on"])]
             commands.extend((action, scene[action]) for action in ("color", "brightness") if action in scene)
             results = {key: {} for key in members}
             for action, value in commands:
+                if stop is not None and stop.is_set():
+                    break
                 outcomes = await asyncio.gather(*(self.send(key, lights.get(key), action, value) for key in members))
                 for key, outcome in zip(members, outcomes):
                     results[key][action] = outcome
@@ -362,7 +403,7 @@ class Lighting:
                 return "failed" if result["failed"] or result.get("offline") else "accepted"
             identifier, light_id = parts
             await self.provider_control(brand, identifier, light_id, action, value)
-            return "unconfirmed" if brand == "govee" else "accepted"
+            return "unconfirmed" if brand in ("govee", "matter") else "accepted"
         except (*ERRORS, KeyError):
             return "failed"
 
@@ -402,7 +443,7 @@ class Lighting:
             lights = None
             if members is None:
                 lights = await self.command_lights(members, provider)
-                members = list(lights)
+                members = [key for key, light in lights.items() if not light.get("outlet")]
             members = provider_members(members, provider)
             if self.lamp_test and self.lamp_test.target in members:
                 await self.lamp_test.stop()

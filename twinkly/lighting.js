@@ -51,7 +51,8 @@
     de: ["Govee-Lampe auswählen", "Identifizieren", "Ein-/Aus-Test", "Dimmtest", "RGB-Test", "Regenbogen", "", "Govee-Test stoppen", "Govee-Test läuft", "Vorheriger Zustand wiederhergestellt", "Govee-Test fehlgeschlagen. Prüfe LAN-Steuerung und Lampenstatus.", "Der vorherige Zustand konnte nicht wiederhergestellt werden.", "Tests gelten für die ganze Govee-Lampe. Die Verfügbarkeit hängt vom LAN-Status ab.", "Die Lampe hat die Wiederherstellung nicht bestätigt."],
     es: ["Elige una luz Govee", "Identificar", "Prueba de encendido", "Prueba de brillo", "Prueba RGB", "Arcoíris", "", "Detener prueba Govee", "Prueba Govee en curso", "Estado anterior restaurado", "La prueba Govee falló. Comprueba el control LAN y el estado.", "No se pudo restaurar el estado anterior.", "Las pruebas se aplican a toda la luz Govee. La disponibilidad depende del estado LAN.", "La luz no confirmó la restauración."],
   };
-  const brands = {twinkly: "Twinkly", hue: "Philips Hue", govee: "Govee"};
+  const brands = {twinkly: "Twinkly", hue: "Philips Hue", govee: "Govee", matter: "Matter"};
+  const visibleBrands = () => Object.entries(brands).filter(([key]) => key !== "matter" || data?.lights.some(l => l.provider === key));
   const homeWords = {
     nl: ["Lichtmengtafel", "Alles", "Lampen", "Kamers", "Groepen", "Scènes", "Lamp toevoegen", "Kamer toevoegen", "Groep toevoegen", "Scène toevoegen", "Kies een doel", "Naam", "Actie", "Sluiten", "Aan/uit", "Lamp indelen", "Kies een lamp", "Kies een kamer of groep", "Geen kamers", "Geen groepen", "Geen scènes", "Twinkly-scènes", "Apparaten vernieuwen", "Actieve scène"],
     en: ["Light mixer", "All", "Lights", "Rooms", "Groups", "Scenes", "Add light", "Add room", "Add group", "Add scene", "Select a target", "Name", "Action", "Close", "Power", "Assign light", "Select a light", "Select a room or group", "No rooms", "No groups", "No scenes", "Twinkly scenes", "Refresh lights", "Active scene"],
@@ -142,6 +143,7 @@
   }
 
   function status(light) {
+    if (light.status === "unavailable") return t(4);
     if (light.provider === "govee") return t(6) + (light.status === "unknown" ? " · " + t(5) : "");
     return t({online: 3, unavailable: 4, unknown: 5}[light.status] ?? 5);
   }
@@ -267,9 +269,14 @@
       else input.addEventListener("change", () => task(input, () => send("brightness", read())));
       if (mixer) {
         input.setAttribute("aria-label", brightnessOnly ? brands[target.provider] + " · " + t(9) : t(9));
-        const label = field(t(9), input);
-        const value = node("output", state.brightness == null ? "–" : input.value + "%");
-        input.addEventListener("input", () => { value.textContent = input.value + "%"; });
+        const label = field(brightnessOnly ? "" : t(9), input);
+        const value = node("output", "–");
+        const showLevel = () => {
+          input.style.setProperty("--level", input.value + "%");
+          value.textContent = input.value + "%";
+        };
+        if (state.brightness != null) showLevel();
+        input.addEventListener("input", showLevel);
         label.classList.add("mixer-fader");
         label.append(value);
         row.append(label);
@@ -350,6 +357,8 @@
     mark.setAttribute("aria-hidden", "true");
     const title = node("div");
     title.append(node("p", brands[light.provider], "lighting-brand"), node("h3", light.name));
+    const details = [light.model !== light.name && light.model, light.firmware].filter(Boolean);
+    if (details.length) title.append(node("small", details.join(" · ")));
     head.append(mark, title);
     card.append(head, node("p", status(light), "lighting-state"));
     controls(card, [light], {id: light.id}, light.state);
@@ -554,6 +563,11 @@
         }).join(" / ");
         await refresh(false);
       }, activeScene === id);
+      apply.setAttribute("aria-label", scene.name);
+      const description = node("small", options.slice(0, scene.brightness == null ? 2 : 3).join(" · "));
+      description.id = "scene-details-" + id;
+      apply.setAttribute("aria-describedby", description.id);
+      apply.append(description);
       apply.disabled = !group;
       apply.title = applyLabel + " · " + options.join(" · ");
       if (scene.color) card.style.setProperty("--pad-accent", stateColor(scene.color));
@@ -675,6 +689,8 @@
       id.value = identifier;
       address.value = ip;
       pin.value = "";
+      find.hidden = !reconnect;
+      match.replaceChildren();
       submit.textContent = t(reconnect ? 15 : 14);
       setup.open = true;
     }
@@ -682,8 +698,55 @@
       const connection = node("div", "", "lighting-connection");
       connection.append(node("span", row.id + " · " + row.address + " · " + status({...row, provider: brand})),
         button(t(15), () => { select(row.id, row.address, true); address.focus(); }));
+      connection.dataset.issue = String(!reachable(row));
       rows.append(connection);
     }
+    if (connections?.length && !onConnected) {
+      const search = Object.assign(node("input"), {type:"search",placeholder:help(1)});
+      const only = Object.assign(node("input"), {type:"checkbox"});
+      const count = node("small");
+      count.setAttribute("aria-live","polite");
+      function filter() {
+        let visible = 0;
+        const query = search.value.trim().toLowerCase();
+        connections.forEach((row,index) => {
+          const show = (!only.checked || !reachable(row)) && (row.id + " " + row.address).toLowerCase().includes(query);
+          rows.children[index].hidden = !show;
+          if (show) visible++;
+        });
+        count.textContent = visible + " / " + connections.length;
+      }
+      search.oninput = only.onchange = filter;
+      filter();
+      const tools = node("div", "", "connection-filter");
+      tools.append(field(help(1), search), field(help(0), only), count);
+      card.append(tools);
+    }
+    const match = node("div", "", "lighting-controls");
+    match.setAttribute("role","status");
+    const find = button(help(3), async () => {
+      const original = id.value;
+      const before = address.value;
+      match.replaceChildren();
+      try {
+        const result = await api("providers/" + brand + "/discover", {});
+        if (id.value !== original || address.value !== before) return;
+        const matches = result.devices.filter(device => brand === "hue"
+          ? device.bridge_id?.toLowerCase() === original.toLowerCase() : device.device === original);
+        const ips = new Set(matches.flatMap(device => device.ip ? [device.ip] : device.addresses || []));
+        match.append(node("small", help(ips.size ? 5 : 4)));
+        for (const ip of ips) match.append(button(ip, () => {
+          if (id.value !== original) return;
+          select(original, ip, true);
+          address.focus();
+        }));
+      } catch {
+        match.append(node("small", t(32)));
+      }
+    });
+    find.hidden = true;
+    id.oninput = () => { find.hidden = true; match.replaceChildren(); pin.value = ""; };
+    setup.append(find, match);
     setup.append(node("p", t(brand === "hue" ? 21 : 22)), button(t(13), async () => {
       const result = await api("providers/" + brand + "/discover", {});
       found.replaceChildren();
@@ -720,6 +783,14 @@
     });
     setup.append(form);
     card.append(rows, setup);
+    if (!onConnected && repairTarget?.brand === brand) {
+      const target = connections?.find(row => row.id === repairTarget.id);
+      repairTarget = undefined;
+      if (target) {
+        select(target.id, target.address, true);
+        requestAnimationFrame(() => { if (find.isConnected) find.focus(); });
+      }
+    }
     return card;
   }
 
@@ -801,6 +872,65 @@
   }
 
   const hueTestPanel = lampTestPanel("hue", el("tests-content"));
+  const recoveryWords = {
+    nl:["Alleen aandachtspunten","Zoek op ID of adres","Verbinding herstellen","Zoek dit apparaat","Geen passend apparaat gevonden. Controleer voeding en netwerk.","Controleer het gevonden adres voordat je opnieuw koppelt.","LAN-status ontvangen","Controleer de Bridge en de netwerkkabel.","Controleer voeding en LAN-bediening in Govee Home.","Controleer de entiteit in Home Assistant en de lijst matter_entities.","Controleer voeding en wifi en zoek de lamp opnieuw.","Controleer de groepsleden in Home.","Geen aandachtspunten gevonden.","Controleer het apparaat en probeer opnieuw."],
+    en:["Needs attention only","Search ID or address","Repair connection","Find this device","No match. Check power and network.","Verify the address before reconnecting.","LAN status received","Check the Bridge and network cable.","Check power and LAN control in Govee Home.","Check the Home Assistant entity and matter_entities.","Check power and Wi-Fi and rediscover the light.","Check group members in Home.","No issues found.","Check the device and retry."],
+    de:["Nur Probleme","ID oder Adresse suchen","Verbindung reparieren","Dieses Gerät suchen","Kein Treffer. Strom und Netzwerk prüfen.","Adresse vor der Kopplung prüfen.","LAN-Status empfangen","Bridge und Netzwerkkabel prüfen.","Strom und LAN-Steuerung in Govee Home prüfen.","Home Assistant-Entität und matter_entities prüfen.","Strom und WLAN prüfen und Lampe erneut suchen.","Gruppenmitglieder unter Start prüfen.","Keine Probleme gefunden.","Gerät prüfen und erneut versuchen."],
+    es:["Solo incidencias","Buscar ID o dirección","Reparar conexión","Buscar este dispositivo","Sin coincidencias. Comprueba la alimentación y la red.","Comprueba la dirección antes de vincular.","Estado LAN recibido","Comprueba el Bridge y el cable de red.","Comprueba la alimentación y el control LAN en Govee Home.","Comprueba la entidad de Home Assistant y matter_entities.","Comprueba la alimentación y el wifi y vuelve a buscar la luz.","Comprueba los miembros del grupo en Inicio.","Sin incidencias.","Comprueba el dispositivo e inténtalo de nuevo."]
+  };
+  const help = i => (recoveryWords[el("language").value] || recoveryWords.en)[i];
+  const reachable = item => ["online","reported"].includes(item?.status);
+  let issuesOnly = false;
+  let repairTarget;
+  const diagnostics = node("section", "", "lighting-diagnostics");
+  el("tests-content").before(diagnostics);
+  function renderDiagnostics() {
+    const labels = ({
+      nl: ["Verbindingen per merk en kamer", "Ontbreekt", "Opnieuw controleren"],
+      de: ["Verbindungen nach Marke und Raum", "Fehlt", "Erneut prüfen"],
+      es: ["Conexiones por marca y habitación", "Falta", "Volver a comprobar"]
+    })[el("language").value] || ["Connections by brand and room", "Missing", "Check again"];
+    const only = Object.assign(node("input"), {type:"checkbox",checked:issuesOnly});
+    only.onchange = () => { issuesOnly = only.checked; renderDiagnostics(); diagnostics.querySelector("input").focus(); };
+    diagnostics.replaceChildren(node("h3", labels[0]), field(help(0), only),
+      button(labels[2], () => refresh().catch(() => diagnostics.append(node("p", t(32))))));
+    if (!data) return;
+    const lights = new Map(data.lights.map(light => [light.id, light]));
+    const tips = {hue:7, govee:8, matter:9, twinkly:10};
+    function row(name, members, failed, brand) {
+      const links = ["hue","govee"].includes(brand) ? data.connections?.[brand] || [] : [];
+      const problems = links.filter(link => !reachable(link));
+      const offline = members.filter(light => !reachable(light));
+      if (issuesOnly && !failed && !problems.length && !offline.length) return;
+      const item = node("article");
+      const count = members.length - offline.length;
+      item.append(node("strong", name), node("span", failed ? t(32) : count + "/" + members.length + " · " + t(3)));
+      for (const light of offline) item.append(node("small", light ? light.name + " · " + status(light) : labels[1]));
+      if (members.some(light => light?.status === "reported")) item.append(node("small", help(6)));
+      if (failed || problems.length || offline.length) {
+        item.dataset.issue = "true";
+        item.append(node("small", help(!brand ? 11 : brand === "hue" && !problems.length && !failed ? 13 : tips[brand])));
+      }
+      for (const link of problems) {
+        item.append(node("small", link.id + " · " + link.address + " · " + status({...link,provider:brand})),
+          button(help(2) + " · " + link.id, () => {
+            repairTarget = {brand, id:link.id};
+            el("nav-settings").click();
+          }));
+      }
+      diagnostics.append(item);
+    }
+    for (const [brand, name] of Object.entries(brands)) {
+      const members = data.lights.filter(light => light.provider === brand);
+      const failed = data.connections?.[brand] === null;
+      if (members.length || failed || data.connections?.[brand]?.length) row(name, members, failed, brand);
+    }
+    for (const group of Object.values(data.groups || {})) {
+      if (group.kind === "room") row(group.name, (group.members || []).map(id => lights.get(id)));
+    }
+    if (issuesOnly && !diagnostics.querySelector("article")) diagnostics.append(node("p", help(12)));
+  }
+
   const goveeTestPanel = lampTestPanel("govee", hueTestPanel.section);
 
   function hueSceneCard(bridge, scene, activate) {
@@ -1024,8 +1154,8 @@
   function addLight(opener) {
     const content = node("div", "", "mixer-add-light");
     const brand = node("select");
-    for (const [key, name] of Object.entries(brands)) brand.add(new Option(name, key));
-    brand.value = homeBrand === "all" ? "twinkly" : homeBrand;
+    for (const [key, name] of Object.entries(brands)) if (key !== "matter") brand.add(new Option(name, key));
+    brand.value = homeBrand === "all" || homeBrand === "matter" ? "twinkly" : homeBrand;
     brand.setAttribute("aria-label", h(6));
     const setup = node("div");
     const assignment = node("form", "", "lighting-form");
@@ -1232,7 +1362,7 @@
     const brandBar = node("div", "", "mixer-switches");
     brandBar.setAttribute("role", "group");
     brandBar.setAttribute("aria-label", h(0));
-    for (const [brand, label] of Object.entries({all: h(1), ...brands})) {
+    for (const [brand, label] of [["all", h(1)], ...visibleBrands()]) {
       brandBar.append(mixerButton(label, "brand-" + brand, () => {
         homeBrand = brand;
         activeScene = undefined;
@@ -1245,7 +1375,7 @@
     add.disabled = !data;
     const demoLabel = ({nl:"Demo lichtshow", en:"Demo light show", de:"Demo-Lichtshow", es:"Demostración de luces"})[el("language").value] || "Demo light show";
     tools.append(mixerButton(t(2), "refresh", () => refresh()), add, mixerButton(demoLabel, "demo-show", demoShow));
-    header.append(brandBar, tools);
+    header.append(node("h2", h(0)), brandBar, tools);
     mixer.append(header);
     if (!data) {
       mixer.append(node("p", pending ? t(36) : t(32), "mixer-empty"));
@@ -1270,8 +1400,9 @@
     const rows = node("div", "", "mixer-targets");
     const entries = [];
     if (homeView === "lights") {
-      if (visibleLights.length) entries.push({id: "all", name: homeBrand === "all" ? t(1) : brands[homeBrand],
-        lights: visibleLights, target: {provider: homeBrand}});
+      const lamps = visibleLights.filter(light => !light.outlet);
+      if (lamps.length) entries.push({id: "all", name: homeBrand === "all" ? t(1) : brands[homeBrand],
+        lights: lamps, target: {provider: homeBrand}});
       for (const light of visibleLights) {
         entries.push({id: light.id, name: light.name, detail: brands[light.provider] + " · " + status(light),
           lights: [light], target: {id: light.id}, state: light.state});
@@ -1299,6 +1430,7 @@
         homeSelection = entry.id;
         render();
       }, entry === selected);
+      if (entry.target.id) pick.dataset.brand = entry.lights[0].provider;
       if (entry.detail) pick.append(node("small", entry.detail));
       row.append(pick);
       if (entry.editable) {
@@ -1333,9 +1465,10 @@
 
     if (selected && !selected.target.id && !selected.target.twinklyGroup && homeBrand === "all") {
       const faders = node("div", "", "mixer-brand-faders");
-      for (const [provider, name] of Object.entries(brands)) {
+      for (const [provider, name] of visibleBrands()) {
         const lights = selected.lights.filter(light => light.provider === provider && light.capabilities.brightness);
         const channel = node("section");
+        channel.dataset.brand = provider;
         channel.append(node("h4", name));
         if (lights.some(light => light.status !== "unavailable")) {
           controls(channel, lights, {...selected.target, provider}, {}, true, feedback, true);
@@ -1353,6 +1486,7 @@
     renderTools(context, data);
     panel.hidden = !["home", "hue", "govee"].includes(context);
     if (context === "tests") {
+      renderDiagnostics();
       hueTestPanel.render();
       goveeTestPanel.render();
       return;

@@ -132,3 +132,71 @@ Gebruik bij `room` exact de kamernaam uit Christmas Control Center. Start het sc
 De show draait in de add-on en gebruikt de gekoppelde Twinkly-groepen en beschikbare kleurverlichting in de gekozen kamer. De initiële blackout en beide veegbewegingen wijzigen de lampen in die kamer. Het logboek toont wanneer een verkeerde kamernaam of een al actieve show de start verhindert.
 
 Open **Google Home** in het menu voor een kopieerbaar script. Kies **Eigen opgeslagen show** om een show uit Show Studio met een eigen gesproken starter te starten.
+
+## Mijn Huis en Showbouwer in 2.0.5
+
+1. Geef een wand een breedte en hoogte. Kies een foto en gebruik **Foto rechtzetten** vóór het plaatsen van lampen. Wijs linksboven, rechtsboven, rechtsonder en linksonder aan. Na opslaan vervangt de uitsnede de foto. Bewaar het origineel zelf. De app bewaart een kleine JPEG zonder EXIF op de eigen installatie.
+2. Sleep lampen naar de wand. Selecteer een lamp en stel X en Y in procenten, de hoek en de tijdcorrectie in. Een correctie van 100 ms laat de app een trage lamp 100 ms eerder aansturen ten opzichte van de andere lampen. Test de werkelijke reactie op locatie.
+3. **Wandindeling** exporteert een JSON-bestand met versie 1, afmetingen, apparaat-ID’s, beschikbare model- en firmwaregegevens en posities. De foto, inloggegevens en individuele LED-kaarten blijven buiten de export. Importeren vervangt de plaatsingen op de geselecteerde wand. Controleer of de apparaat-ID’s overeenkomen.
+4. Gebruik de 3D-weergave om vloer- en plafondlampen te plaatsen. Bovenaanzicht en automatisch uitlijnen wijzigen de opgeslagen vrije wandposities niet. De kamereffecten gebruiken de opgeslagen posities. Plaats elke lamp maar één keer per kamer. Bij duplicaten gaat de eerste wand voor.
+5. Met **Hele kamer inclusief plafond en vloer** lopen effecten ook van voor naar achter. Controleer de volgorde vóór het afspelen. Alleen ingeschakelde, bereikbare RGB-lampen en geschikte groepsleden doen mee. Bij ruimtelijke effecten is een lamp of groep één kleurpunt. De Twinkly-kaart toont de LED-indeling waar die beschikbaar is.
+6. In de Showbouwer spring je via de tijdlijn direct naar een stap. Kopieer een stap voor herhaling, kies de kamer en scène en stel de duur in. De tijden zijn geplande startmomenten. Music Assistant en de lampen kunnen een eigen vertraging hebben.
+
+### Verbindingen testen
+
+- **Hue** gebruikt de lokale Bridge. Controleer de certificaatvingerafdruk, koppel met de fysieke knop en test per Bridge een lamp. Voor realtime muziek is een geschikte Entertainment-ruimte nodig.
+- **Govee LAN** toont alleen bediening die het apparaat via een statusantwoord meldt. Drie opeenvolgende onbeantwoorde controles geven ‘Niet bereikbaar’. Een nieuw antwoord herstelt de status. Een verzonden UDP-opdracht blijft onbevestigd.
+- **Govee Cloud** is optioneel. Scènes en segmenten hangen af van de door het model gemelde mogelijkheden. De app streamt geen muziek via de cloud. Controleer per model de LAN-bediening en test het herstel van de oude toestand na een lichttest.
+
+## Kerstshows maken
+
+Open **Showbouwer**, kies de groep en klap **Kerstshows** open. De voorbeelden gebruiken je eigen scènes uit Home. Je kunt de kleuren, helderheid en aan/uit-stand dus vooraf in Home bepalen.
+
+- **Kerstgloed** wisselt twee scènes af in vijf stappen van samen 80 seconden. Kies bijvoorbeeld warm wit en zacht goud.
+- **Aftellen** wisselt tien seconden lang elke seconde van scène en eindigt met vijf seconden scène A.
+- **Kamerfinale** start elke twee seconden een scène in de volgende kamer. De laatste stap duurt acht seconden. Kies per kamer een scène of kies ‘–’ om die kamer over te slaan. Je hebt twee tot twintig kamers met scènes nodig.
+
+Bekijk de tijdlijn en kies **Gebruik als nieuwe show**. Een bestaand concept wordt alleen na bevestiging vervangen. Pas daarna de volgorde, duur en muziek aan en kies **Opslaan**. Alleen **Afspelen** start de show.
+
+## Feestdagen en planning
+
+Open **Showbouwer → Feestdagen en planning** en kies een opgeslagen show of een scène uit een kamer. Kies een datum, tijd en herhaling. De snelkeuzes voor 24, 25 en 31 december stellen een jaarlijkse herhaling in. Plan bijvoorbeeld de scène Kerstlicht om 18.00 uur en een aparte dimscène voor dezelfde kamer om 22.00 uur.
+
+De add-on bewaart de tijdzone van je browser. Controleer die als je op reis bent. De browser mag dicht, de add-on moet tijdens de gekozen minuut draaien. Gemiste momenten worden overgeslagen, ook bij het ingaan van de zomertijd. Bij de overgang naar wintertijd start dezelfde planning maximaal één keer per dag. Tijdens een lopende show wordt een startmoment overgeslagen. In de kalender zie je de laatste startpoging. Controleer na wijzigingen aan een groep of de juiste apparaten nog meedoen.
+
+## Wintereffecten in Mijn Huis
+
+Plaats ingeschakelde kleurenlampen op de wand en bekijk de volgorde met **Sneeuwgolf**. Kies de hele kamer om ook het plafond en de vloer mee te nemen. Plaats een kerstboom in die kamer om **Kerstboomfinale** te kiezen. De dichtstbijzijnde lamp bij de piek begint. Koppel de kamer aan een groep in Mijn Huis. In de Showbouwer kies je daarna bij een stap de kamer, het effect en de duur. Alleen ingeschakelde kleurenlampen uit die groep met een positie in de kamer doen mee. Zet ze eventueel aan met een voorafgaande scène.
+
+## Matter via Home Assistant
+
+Koppel je apparaten eerst via de Matter-integratie van Home Assistant. Vul in de configuratie van de add-on bij `matter_entities` de gewenste entiteiten in, bijvoorbeeld `light.kerstboom,switch.kerstster`. Sla op en herstart de add-on. Laat het veld leeg om Matter uit te schakelen. Controleer de bereikbaarheid per kamer in het Test Center.
+
+Alleen geselecteerde Matter-entiteiten van het type light en switch worden aangestuurd. Dimmen en kleur hangen af van de mogelijkheden van de lamp. Een verzonden opdracht bevestigt geen fysieke verandering. Matter doet niet mee met live muzieksynchronisatie. **Alle lampen** slaat schakelaars over. Een schakelaar in een groep volgt wel de aan- en uitopdrachten van die groep, inclusief scènes en geplande shows. Selecteer alleen decoratie die veilig automatisch kan schakelen.
+
+## Grote plattegronden
+
+Kies bij meerdere kamers in de 2D-plattegrond een kamer om deze te centreren. Stel X en Z in meters in en kies **Opslaan**. Met de pijltjestoetsen op een kamertegel verplaats je die kamer 25 cm per keer. Houd Shift ingedrukt voor 5 cm. In 3D verschuift **Beeld verschuiven** alleen het zicht op je huis. Sleep of gebruik de pijltjestoetsen. **Beginstand** herstelt het oorspronkelijke beeld.
+
+## Muziek en scèneovergangen
+
+Kies in de Showbouwer onder **Scèneovergang** voor direct wisselen of een overgang van 0,5, 1 of 2 seconden. Bij twee opeenvolgende ingeschakelde scènes in dezelfde groep verandert de app de helderheid en kleur stapsgewijs als beide scènes die waarden bevatten. Bij een andere kamer, een uitgeschakelde scène of een wintereffect wisselt de show direct. De overgang valt binnen de tijd van de nieuwe stap en eindigt uiterlijk een kwart seconde voor het geplande einde, voor zover de apparatuur op tijd reageert.
+
+Hoor je de muziek pas nadat het licht al verandert? Kies je Music Assistant-speler en vul bij **Wachttijd na muziekstart** bijvoorbeeld 750 ms in. De eerste stap wacht dan 0,75 seconde na het antwoord van Music Assistant. Je kunt 0 tot 10.000 ms instellen. Dit is een vaste correctie per show. De app meet het geluid van je luidspreker niet. Bij een mislukte muziekstart begint de lichtshow meteen.
+
+## Verbindingen controleren en herstellen
+
+Open **Test Center → Verbindingen per merk en kamer** en kies **Alleen aandachtspunten**. Controleer eerst de voeding en het netwerk en kies daarna **Opnieuw controleren**. Een ontvangen Govee LAN-status betekent dat de lamp antwoordde. Of een specifieke opdracht is uitgevoerd, moet je apart controleren.
+
+- **Hue** — Als de Bridge bereikbaar is en één lamp ontbreekt, controleer die lamp in de Hue-app. Als de hele Bridge ontbreekt, controleer dan ook de netwerkkabel. Een onbereikbare Bridge blijft zichtbaar als er nog geen lampen zijn ingelezen.
+- **Govee** — Controleer of LAN-bediening aanstaat in Govee Home.
+- **Twinkly** — Controleer wifi en voeding en zoek de lamp opnieuw.
+- **Matter** — Controleer de entiteit in Home Assistant en de instelling `matter_entities`.
+- **Ontbrekend kamerlid** — Controleer in Home welke lampen aan de kamer zijn toegewezen. Herstel eerst de verbinding voordat je de groep wijzigt.
+
+### Gewijzigd adres van een Hue Bridge of Govee-apparaat
+
+1. Kies **Verbinding herstellen** bij de juiste ID. Je kunt ook in **Instellingen → Verbindingen** op ID of adres zoeken en **Opnieuw koppelen** kiezen.
+2. Kies **Zoek dit apparaat**. Alleen gevonden adressen voor die ID verschijnen. Controleer het adres ook in je router of de app van de fabrikant. Een overeenkomende ID bewijst de identiteit van het apparaat niet.
+3. Selecteer het juiste adres. Controleer bij Hue opnieuw de certificaatvingerafdruk via een vertrouwde bron en volg de koppelstappen. Bevestig alleen als de gegevens kloppen.
+4. Kies **Opnieuw koppelen** in het formulier om de verbinding op te slaan. Controleer daarna de status in het Test Center. Bij een mislukte zoekactie blijft de bestaande koppeling behouden.

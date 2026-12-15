@@ -1,6 +1,7 @@
 """Shared lighting projects and mixed-show playback behind Home Assistant Ingress."""
 import asyncio
 import base64
+import colorsys
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -14,6 +15,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from .common import rgb
+from .calendar_shows import edit_calendar, install_calendar
 from .lighting import ERRORS
 
 LOG = logging.getLogger(__name__)
@@ -25,7 +27,8 @@ PLAN_SLOTS = 8 * 4
 PROJECT_LIMIT = 18 * 1024 * 1024
 DEFAULT_WALL = "default"
 RADIAL_EFFECTS = {"outward": 1, "inward": -1}
-DIRECTIONS = {"right": (0, 1), "left": (0, -1), "down": (1, 1), "up": (1, -1)}
+DIRECTIONS = {"right": (0, 1), "left": (0, -1), "down": (1, 1), "up": (1, -1),
+              "front": (2, 1), "back": (2, -1)}
 HEADERS = {
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
@@ -64,7 +67,7 @@ def positions(value):
     points = {}
     for key, coordinate in value:
         parts = json.loads(key)
-        if (not isinstance(parts, list) or not parts or parts[0] not in ("twinkly", "hue", "govee", "group")
+        if (not isinstance(parts, list) or not parts or parts[0] not in ("twinkly", "hue", "govee", "matter", "group")
                 or len(parts) != (2 if parts[0] in ("twinkly", "group") else 3)
                 or any(not isinstance(part, str) or not 1 <= len(part) <= 128 for part in parts)):
             raise ValueError("Invalid light")
@@ -97,11 +100,21 @@ def show_settings(data):
         seconds = step["seconds"]
         if type(seconds) is not int or not 1 <= seconds <= 300:
             raise ValueError("Invalid hold time")
-        cue = {"scene": identifier(step["scene"]), "seconds": seconds}
+        if "effect" in step:
+            if "scene" in step or step["effect"] not in ("tree", "snow"):
+                raise ValueError("Invalid show effect")
+            cue = {"effect": step["effect"], "seconds": seconds}
+        else:
+            cue = {"scene": identifier(step["scene"]), "seconds": seconds}
         if "group" in step:
             cue["group"] = identifier(step["group"])
         normalized.append(cue)
     show = {"name": name.strip(), "group": group, "steps": normalized}
+    fade = data.get("fade_ms", 0)
+    if type(fade) is not int or fade not in (0, 500, 1000, 2000):
+        raise ValueError("Invalid transition")
+    if fade:
+        show["fade_ms"] = fade
     if data.get("music") is not None:
         show["music"] = music_settings(data["music"])
     return show
@@ -115,10 +128,20 @@ def music_settings(music):
             or not isinstance(media_id, str) or not 1 <= len(media_id.strip()) <= 500
             or media_type not in ("", "track", "playlist", "album", "radio")):
         raise ValueError("Invalid show music")
-    return {"player": player, "media_id": media_id.strip(), "media_type": media_type}
+    delay = music.get("delay_ms", 0)
+    if type(delay) is not int or not 0 <= delay <= 10000:
+        raise ValueError("Invalid playback delay")
+    settings = {"player": player, "media_id": media_id.strip(), "media_type": media_type}
+    if delay:
+        settings["delay_ms"] = delay
+    return settings
 
 
 def spatial_position(point, direction, effect):
+    if effect == "snow":
+        return point[1] + point[0] * .18
+    if effect == "tree":
+        return point[4]
     radial = RADIAL_EFFECTS.get(effect)
     if radial is not None:
         return radial * ((point[0] - 50) ** 2 + (point[1] - 50) ** 2)
@@ -198,7 +221,8 @@ async def start_show_music(music):
 
 
 class Playback:
-    def __init__(self, lighting):
+    def __init__(self, lighting, project=None):
+        self.project = project
         self.lighting = lighting
         self.task = None
         self.stop = asyncio.Event()
@@ -208,8 +232,37 @@ class Playback:
         if not self.lighting.valid_show(show):
             raise ValueError("Unavailable scene")
 
+        rooms = effect_rooms(self.project()) if any("effect" in step for step in show["steps"]) else {}
+        for step in show["steps"]:
+            if "effect" in step and step["effect"] not in rooms.get(step.get("group", show["group"]), {}):
+                raise ValueError("Unavailable room effect")
+
+        previous = None
+
         async def apply(step):
-            return await self.lighting.run_scene(step["scene"], step.get("group", show["group"]))
+            nonlocal previous
+            group = step.get("group", show["group"])
+            source, previous = previous, step
+            if "effect" not in step:
+                if (show.get("fade_ms") and source and "scene" in source
+                        and source.get("group", show["group"]) == group):
+                    duration = min(show["fade_ms"] / 1000, step["seconds"] - .25)
+                    return await self.lighting.run_scene(step["scene"], group, previous=source["scene"],
+                                                         duration=duration, stop=self.stop)
+                return await self.lighting.run_scene(step["scene"], group)
+            points = rooms[group][step["effect"]]
+            members = set(self.lighting.store.load_groups()[group]["members"])
+            plan, send = self.spatial_actions(points, "right", [255, 255, 255], 250,
+                                               effect=step["effect"], members=members, duration=step["seconds"])
+            start = asyncio.get_running_loop().time()
+            results = {}
+            for command in await plan():
+                due = command.get("due", len(results) * command["seconds"])
+                await self.wait_until_stopped(start + due - asyncio.get_running_loop().time())
+                if self.stop.is_set():
+                    break
+                results.update(await send(command))
+            return results
 
         self.schedule("show", show["steps"], apply, show["id"], music=show.get("music"))
 
@@ -220,6 +273,13 @@ class Playback:
         self.schedule("music", [{"seconds": 12}], apply, music=music)
 
     def start_spatial(self, points, direction, color, delay, end_color=None, effect=None):
+        plan, apply = self.spatial_actions(points, direction, color, delay, end_color, effect)
+        self.schedule("spatial", [], apply, prepare=plan)
+        self.status["effect"] = effect or ("gradient" if end_color is not None else "sweep")
+
+    def spatial_actions(self, points, direction, color, delay, end_color=None, effect=None,
+                        members=None, duration=None):
+        allowed = members
         axis, sign = DIRECTIONS[direction]
         async def plan():
             lights, _ = await self.lighting.lights()
@@ -243,14 +303,26 @@ class Playback:
                 active = {}
                 for member in members:
                     light = lights.get(member)
-                    if (member not in claimed and light and light["status"] != "unavailable"
+                    if ((allowed is None or member in allowed) and member not in claimed and light and light["status"] != "unavailable"
                             and light["capabilities"].get("rgb") and light["state"].get("on") is True):
                         active[member] = light
                 if active:
                     claimed.update(active)
                     eligible.append((key, point))
                     targets[key] = active if key in groups else active[key]
-            return spatial_steps(eligible, targets, axis, sign, color, delay, end_color)
+            interval = duration * 1000 / len(eligible) if duration and eligible else delay
+            steps = spatial_steps(eligible, targets, axis, sign, color, interval, end_color)
+            if effect in ("tree", "snow"):
+                palette = ((255, 195, 72), (255, 45, 28), (32, 235, 110)) if effect == "tree" else (
+                    (185, 225, 255), (255, 255, 255), (113, 181, 255))
+                colors = {key: list(palette[i % len(palette)]) for i, (key, _) in enumerate(eligible)}
+                for step in steps:
+                    step["color"] = colors[step["lamp"]]
+            if effect == "rainbow":
+                hues = {key: i / len(eligible) for i, (key, _) in enumerate(eligible)}
+                for step in steps:
+                    step["color"] = [round(255 * c) for c in colorsys.hsv_to_rgb(hues[step["lamp"]], 1, 1)]
+            return steps
 
         async def apply(step):
             key = step["lamp"]
@@ -259,8 +331,7 @@ class Playback:
             result = await self.lighting.send_spatial_color(key, step["light"], step["color"], self.stop)
             return {key: {"color": result}}
 
-        self.schedule("spatial", [], apply, prepare=plan)
-        self.status["effect"] = effect or ("gradient" if end_color is not None else "sweep")
+        return plan, apply
 
     def schedule(self, kind, steps, apply, identifier=None, prepare=None, music=None):
         if self.task is not None:
@@ -278,6 +349,8 @@ class Playback:
                 try:
                     await start_show_music(music)
                     music_started = True
+                    if music.get("delay_ms") and self.status["kind"] == "show":
+                        await self.wait_until_stopped(music["delay_ms"] / 1000)
                 except (ClientError, TimeoutError, ValueError):
                     LOG.warning("Music Assistant could not start show music", exc_info=True)
                     self.status["music_error"] = "start"
@@ -320,8 +393,13 @@ class Playback:
                 if prepare and number == len(steps):
                     break
                 if "due" not in step:
-                    due = loop.time() + step["seconds"]
-                    await self.wait_until_stopped(step["seconds"])
+                    # Music continues while devices answer. Do not accumulate network
+                    # latency across cues or send a burst to catch up after a stall.
+                    if self.status["kind"] == "show":
+                        due = max(due + step["seconds"], loop.time())
+                    else:
+                        due = loop.time() + step["seconds"]
+                    await self.wait_until_stopped(max(0, due - loop.time()))
             if not succeeded:
                 outcome = "failed"
         except (*ERRORS, KeyError, TypeError):
@@ -413,8 +491,90 @@ def tree_placement(value):
     return {**wall_placement(value), "height_m": round(height, 2)}
 
 
+def room_points(data, wall_id):
+    """Project wall, floor and ceiling placements into room axes (right, down, front)."""
+    slots = plan_slots(data)
+    room = slots[wall_id] // 4
+    walls = [(key, slot % 4, wall_layout(data, key)) for key, slot in sorted(slots.items(), key=lambda row: row[1])
+             if slot // 4 == room]
+    spans = [max((wall["dimensions"]["width_m"] for _, side, wall in walls
+                  if side % 2 == axis and wall.get("dimensions")), default=0) for axis in (0, 1)]
+    width, depth = spans[0] or spans[1] or 4, spans[1] or spans[0] or 4
+    height = max((wall.get("dimensions") or {}).get("height_m", 160 / 65) for _, _, wall in walls)
+    points = {}
+    for key, side, wall in walls:
+        dimensions = wall.get("dimensions") or {}
+        span = dimensions.get("width_m", depth if side % 2 else width)
+        placement = data.get("wall_placements", {}).get(key, {})
+        angle = math.radians(placement.get("angle", side * 90))
+        radius = (width if side % 2 else depth) / 2
+        cx = placement.get("x_m", radius * math.sin(angle))
+        cz = placement.get("z_m", radius * math.cos(angle))
+        for lamp, point in wall["points"]:
+            offset = (point[0] / 100 - .5) * span
+            x = cx + offset * math.cos(angle)
+            z = cz - offset * math.sin(angle)
+            y = (1 - point[1] / 100) * dimensions.get("height_m", 160 / 65)
+            points.setdefault(lamp, [round(50 + 100 * x / width, 6), round(100 - 100 * y / height, 6),
+                                     round(50 + 100 * z / depth, 6), point[3] if len(point) > 3 else 0])
+    for surface, y in (("ceiling_lights", 0), ("floor_lights", 100)):
+        for lamp, point in data.get(surface, {}).get(str(room), []):
+            points.setdefault(lamp, [point[0], y, point[1], point[3] if len(point) > 3 else 0])
+    tree = data.get("trees", {}).get(str(room))
+    if tree:
+        for point in points.values():
+            # Distance in metres from the tip of the Christmas tree.
+            point.append(round(math.dist(((point[0] / 100 - .5) * width, (1 - point[1] / 100) * height,
+                                          (point[2] / 100 - .5) * depth),
+                                         (tree["x_m"], tree["height_m"], tree["z_m"])), 5))
+    return list(points.items())
+
+
+def effect_rooms(data):
+    rooms = {}
+    slots = plan_slots(data)
+    for room, group in data.get("room_groups", {}).items():
+        wall = next((key for key, slot in slots.items() if str(slot // 4) == room), None)
+        if wall is None:
+            continue
+        points = room_points(data, wall)
+        if points:
+            rooms[group] = {"snow": points}
+            if room in data.get("trees", {}):
+                rooms[group]["tree"] = points
+    return rooms
+
+
+def room_revision(points):
+    return sha256(json.dumps(points, separators=(",", ":")).encode()).hexdigest()
+
+
+def calibrate_photo(photo, corners, dimensions):
+    if not photo or not dimensions or not isinstance(corners, list) or len(corners) != 4:
+        raise ValueError("Photo, dimensions and four corners required")
+    if any(not isinstance(p, list) or len(p) != 2 or any(type(n) not in (int, float) or not 0 <= n <= 100
+                                                        for n in p) for p in corners):
+        raise ValueError("Invalid corners")
+    # Clockwise from top left. Reject crossed, concave or nearly flat quadrilaterals.
+    for i, (x, y) in enumerate(corners):
+        a, b = corners[(i + 1) % 4]
+        c, d = corners[(i + 2) % 4]
+        if (a - x) * (d - y) - (b - y) * (c - x) < 10:
+            raise ValueError("Degenerate wall")
+    with Image.open(BytesIO(base64.b64decode(photo)), formats=["JPEG"]) as image:
+        scale = max(image.size) / max(dimensions.values())
+        size = tuple(max(1, round(dimensions[key] * scale)) for key in ("width_m", "height_m"))
+        quad = tuple(corners[i][axis] * image.size[axis] / 100 for i in (0, 3, 2, 1) for axis in (0, 1))
+        clean = image.transform(size, Image.Transform.QUAD, quad, Image.Resampling.BICUBIC)
+        out = BytesIO()
+        clean.save(out, "JPEG", quality=82, optimize=True)
+        if out.tell() > MAX_PHOTO:
+            raise ValueError("Photo too large")
+        return base64.b64encode(out.getvalue()).decode("ascii")
+
+
 def plan_revision(data, slots):
-    parts = [slots, data.get("wall_placements", {}), data.get("room_names", {}), data.get("trees", {}), data.get("room_groups", {}), data.get("room_positions", {}), data.get("ceiling_lights", {})]
+    parts = [slots, data.get("wall_placements", {}), data.get("room_names", {}), data.get("trees", {}), data.get("room_groups", {}), data.get("room_positions", {}), data.get("ceiling_lights", {}), data.get("floor_lights", {})]
     return sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
@@ -422,7 +582,7 @@ def install(app, lighting):
     store = lighting.store
     path = store.path.parent / "lighting-projects.json"
     lock = asyncio.Lock()
-    playback = Playback(lighting)
+    playback = Playback(lighting, lambda: state)
     invalid = (ValueError, KeyError, TypeError, OverflowError, UnidentifiedImageError, Image.DecompressionBombError)
     state = None
 
@@ -434,6 +594,11 @@ def install(app, lighting):
             )
             state.setdefault("walls", {})
         return state
+
+    async def persist(data):
+        nonlocal state
+        await asyncio.to_thread(store.write, path, data, PROJECT_LIMIT)
+        state = data
 
     async def start_voice_demo(event):
         room_name = event.get("room")
@@ -581,9 +746,13 @@ def install(app, lighting):
         layout = wall_layout(data, wall_id)
         walls = [{"id": DEFAULT_WALL, "name": data["layout"].get("name", "")}]
         walls.extend({"id": key, "name": wall["name"]} for key, wall in data["walls"].items())
+        room = room_points(data, wall_id)
         return web.json_response({
+            "effects": {key: list(options) for key, options in effect_rooms(data).items()},
+            "calendar": data.get("calendar", {}),
             "shows": list(data["shows"].values()),
-            "walls": walls, "wall_id": wall_id,
+            "walls": walls, "wall_id": wall_id, "room_points": room,
+            "room_revision": room_revision(room),
             "layout": {"revision": layout["revision"], "photo_version": layout["photo_version"],
                        "points": layout["points"], "dimensions": layout.get("dimensions")},
             "playback": playback.status, **extra,
@@ -614,7 +783,8 @@ def install(app, lighting):
                 wall["placement"] = placements[wall_id]
             result.append(wall)
         return web.json_response({"revision": plan_revision(data, slots), "walls": result,
-                                  "room_names": names, "ceiling_lights": data.get("ceiling_lights", {}), "room_positions": data.get("room_positions", {}), "room_groups": data.get("room_groups", {}), "trees": data.get("trees", {})}, headers=HEADERS)
+                                  "room_names": names, "floor_lights": data.get("floor_lights", {}),
+                                  "ceiling_lights": data.get("ceiling_lights", {}), "room_positions": data.get("room_positions", {}), "room_groups": data.get("room_groups", {}), "trees": data.get("trees", {})}, headers=HEADERS)
 
     async def overview(request):
         try:
@@ -681,7 +851,7 @@ def install(app, lighting):
         except OSError:
             return web.json_response({"error": "project_storage_unavailable"}, status=503, headers=HEADERS)
 
-    async def place_ceiling_light(request):
+    async def place_surface_light(request):
         nonlocal state
         try:
             body = await request.json()
@@ -696,14 +866,15 @@ def install(app, lighting):
                     return web.json_response({"error": "project_conflict"}, status=409, headers=HEADERS)
                 if not any(slot // 4 == room for slot in slots.values()):
                     raise ValueError("Unknown room")
-                ceilings = latest.get("ceiling_lights", {}).copy()
-                points = dict(ceilings.get(str(room), []))
+                field = request.match_info["surface"] + "_lights"
+                surfaces = latest.get(field, {}).copy()
+                points = dict(surfaces.get(str(room), []))
                 if point is None:
                     points.pop(light, None)
                 else:
                     points[light] = point
-                ceilings[str(room)] = positions(list([key, value] for key, value in points.items()))
-                data = {**latest, "ceiling_lights": ceilings}
+                surfaces[str(room)] = positions([[key, value] for key, value in points.items()])
+                data = {**latest, field: surfaces}
                 await asyncio.to_thread(store.write, path, data, PROJECT_LIMIT)
                 state = data
                 return overview_response(data)
@@ -794,7 +965,9 @@ def install(app, lighting):
                 shows = latest["shows"].copy()
                 layout = wall_layout(latest, wall_id)
                 data = {**latest, "shows": shows, "walls": walls}
-                if action == "add_wall":
+                if action in ("schedule", "unschedule"):
+                    edit_calendar(data, body, lighting)
+                elif action == "add_wall":
                     if len(walls) >= MAX_WALLS - 1:
                         raise web.HTTPConflict()
                     wall_id = uuid.uuid4().hex
@@ -818,6 +991,10 @@ def install(app, lighting):
                 elif action == "save":
                     show_id = body.get("id")
                     show = show_settings(body)
+                    rooms = effect_rooms(data)
+                    if any("effect" in step and step["effect"] not in rooms.get(step.get("group", show["group"]), {})
+                           for step in show["steps"]):
+                        raise ValueError("Unavailable room effect")
                     if not lighting.valid_show(show):
                         raise ValueError("Unavailable scene")
                     if show_id is None:
@@ -832,11 +1009,22 @@ def install(app, lighting):
                     if shows[show_id]["revision"] != body.get("revision"):
                         raise web.HTTPConflict()
                     del shows[show_id]
+                    data["calendar"] = {key: row for key, row in data.get("calendar", {}).items()
+                                        if row["kind"] != "show" or row["target"] != show_id}
                 elif action == "wall_dimensions":
                     if body["revision"] != layout["revision"]:
                         raise web.HTTPConflict()
                     update_wall_layout(data, wall_id, {**layout, "dimensions": wall_dimensions(body),
                                                        "revision": uuid.uuid4().hex})
+                elif action == "calibrate":
+                    if body["revision"] != layout["revision"]:
+                        raise web.HTTPConflict()
+                    if layout["points"]:
+                        raise ValueError("Calibrate before placing lights")
+                    photo = await asyncio.to_thread(calibrate_photo, layout["photo"], body["corners"],
+                                                    layout.get("dimensions"))
+                    update_wall_layout(data, wall_id, {**layout, "revision": uuid.uuid4().hex,
+                                       "photo_version": uuid.uuid4().hex, "photo": photo})
                 elif action == "layout":
                     if body["revision"] != layout["revision"]:
                         raise web.HTTPConflict()
@@ -845,6 +1033,11 @@ def install(app, lighting):
                     if "photo" in body:
                         current_photo = await asyncio.to_thread(photo_jpeg, encoded) if encoded is not None else None
                         photo_version = uuid.uuid4().hex if current_photo is not None else None
+                    if "mapping_version" in body:
+                        if type(body["mapping_version"]) is not int or body["mapping_version"] != 1:
+                            raise ValueError("Unsupported mapping version")
+                        if body.get("dimensions") is not None:
+                            layout = {**layout, "dimensions": wall_dimensions(body["dimensions"])}
                     points = positions(body["points"])
                     if points and current_photo is None and not layout.get("dimensions"):
                         raise ValueError("Positions require a photo or wall dimensions")
@@ -877,16 +1070,25 @@ def install(app, lighting):
                     effect = body.get("effect")
                     direction = body.get("direction", "right") if effect is not None else body["direction"]
                     color, delay = rgb(body["color"]), body["delay"]
-                    if ((effect is not None and effect not in RADIAL_EFFECTS) or direction not in DIRECTIONS
+                    points = layout["points"]
+                    if direction in ("front", "back") and "room_revision" not in body:
+                        raise ValueError("Depth requires room coordinates")
+                    if "room_revision" in body:
+                        points = room_points(data, wall_id)
+                        if room_revision(points) != body["room_revision"]:
+                            raise web.HTTPConflict()
+                    if effect == "tree" and ("room_revision" not in body or not points or len(points[0][1]) < 5):
+                        raise ValueError("A tree in this room is required")
+                    if ((effect not in (None, "rainbow", "snow", "tree") and effect not in RADIAL_EFFECTS) or direction not in DIRECTIONS
                             or not any(color) or type(delay) is not int
-                            or not 250 <= delay <= 2000 or not layout["points"]):
+                            or not 250 <= delay <= 2000 or not points):
                         raise ValueError("Invalid spatial effect")
                     if body["revision"] != layout["revision"]:
                         raise web.HTTPConflict()
                     end_color = rgb(body["end_color"]) if "end_color" in body else None
                     if end_color is not None and (effect or not any(end_color)):
                         raise ValueError("Invalid end color")
-                    playback.start_spatial(layout["points"], direction, color, delay, end_color, effect)
+                    playback.start_spatial(points, direction, color, delay, end_color, effect)
                     return response(data, wall_id)
                 elif action == "stop":
                     playback.request_stop()
@@ -918,6 +1120,7 @@ def install(app, lighting):
     app.router.add_post("/lighting/projects/overview", move_wall)
     app.router.add_post("/lighting/projects/overview/tree", place_tree)
     app.router.add_post("/lighting/projects/overview/room", place_room)
-    app.router.add_post("/lighting/projects/overview/ceiling", place_ceiling_light)
+    app.router.add_post("/lighting/projects/overview/{surface:ceiling|floor}", place_surface_light)
     app.cleanup_ctx.append(playback.cleanup)
     app.cleanup_ctx.append(voice_events)
+    install_calendar(app, lock, load, persist, playback, lighting, path)

@@ -15,7 +15,8 @@ from .common import lan_ip
 from .hue_discovery import discover as hue_discover
 from .govee_discovery import discover as govee_discover, statuses as govee_statuses
 from .lighting import Lighting
-from .lighting_projects import install as install_projects
+from .lighting_projects import core_music_request, install as install_projects
+from .matter import Matter
 from .hue_scene_images import install as install_hue_scene_images, scene_image_path
 from .hue_scene_images import install_product_images, product_image_path
 from .hue_tests import LampTest, TESTS as HUE_TESTS, test_plan as hue_test_plan
@@ -28,6 +29,8 @@ def install(app, store=None, controller=None, govee_key=None):
     scanners = {"hue": hue_discover, "govee": govee_discover}
     scan_lock = asyncio.Lock()
     govee_models = {}
+    govee_firmware = {}
+    missed_reports = {}
     mutation_lock = asyncio.Lock()
     clients = {}
     lighting = None
@@ -65,6 +68,9 @@ def install(app, store=None, controller=None, govee_key=None):
             try:
                 found = await scanners[provider]()
                 if provider == "govee":
+                    govee_firmware.clear()
+                    govee_firmware.update({(row["device"], row["ip"]): row["wifiSoftVersion"]
+                                           for row in found if "wifiSoftVersion" in row})
                     govee_models.clear()
                     govee_models.update({(row["device"], row["ip"]): row["sku"] for row in found})
                 return web.json_response({"devices": found, "verified": False})
@@ -74,7 +80,7 @@ def install(app, store=None, controller=None, govee_key=None):
     async def read_inventory(provider, *, reports=False):
         records = store.load()[provider]
         if provider == "govee":
-            found = {}
+            found = None
             if reports and records:
                 async with scan_lock:
                     try:
@@ -86,7 +92,16 @@ def install(app, store=None, controller=None, govee_key=None):
                 address = record["address"]
                 row = {"id": identifier, "address": address, "status": "unknown",
                        "sku": govee_models.get((identifier, address)) or record.get("sku")}
-                if address in found:
+                key = (identifier, address)
+                if key in govee_firmware:
+                    row["firmware"] = govee_firmware[key]
+                # A failed local scan tells us nothing about device reachability.
+                if found is not None and address not in found:
+                    missed_reports[key] = min(3, missed_reports.get(key, 0) + 1)
+                    if missed_reports[key] == 3:
+                        row["status"] = "unavailable"
+                elif found is not None:
+                    missed_reports.pop(key, None)
                     row["report"] = found[address]
                     row["status"] = "reported"
                 results.append(row)
@@ -153,6 +168,10 @@ def install(app, store=None, controller=None, govee_key=None):
                 data[provider][identifier] = record
                 store.save(data)
                 clients.pop((provider, identifier), None)
+                if provider == "govee":
+                    for key in list(missed_reports):
+                        if key[0] == identifier:
+                            del missed_reports[key]
                 if lighting is not None:
                     lighting.command_snapshot = None
             return web.json_response({"ok": True})
@@ -162,6 +181,8 @@ def install(app, store=None, controller=None, govee_key=None):
             return web.json_response({"error": "connection_failed"}, status=400)
 
     async def send(provider, identifier, light_id, action, value):
+        if provider == "matter":
+            return await matter.control(identifier, action, value)
         async with mutation_lock:
             record = store.load()[provider][identifier]
             client = adapter(provider, identifier, record)
@@ -310,7 +331,11 @@ def install(app, store=None, controller=None, govee_key=None):
     app.router.add_post("/providers/{provider}/discover", scan)
     app.router.add_get("/providers/{provider}/inventory", inventory)
     if controller is not None:
+        matter = Matter(getattr(controller, "matter_entities", ""), core_music_request)
+
         async def unified_inventory(provider):
+            if provider == "matter":
+                return await matter.inventory()
             return await read_inventory(provider, reports=True)
 
         async def start_hue_music(targets, level):

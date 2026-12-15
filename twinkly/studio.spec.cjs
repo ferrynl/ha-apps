@@ -9,7 +9,7 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
   await expect(page).toHaveTitle('Christmas Control Center');
   await expect(page.locator('h1')).toHaveAttribute('aria-label','Christmas Control Center');
   await expect(page.locator('#lighting-panel')).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Lichtmengtafel'})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Lichtmengtafel'})).toBeVisible();
   expect(await page.locator('.workspace-nav a').evaluateAll(links => links.map(link => link.id))).toEqual([
    'nav-home','nav-house','nav-control','nav-hue','nav-govee','nav-tests','nav-network','nav-shows','nav-google','nav-settings',
   ]);
@@ -38,7 +38,7 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
   await page.locator('#nav-settings').click();
   for(const lang of ['en','es','de','nl']) await page.locator('#language').selectOption(lang);
   await page.locator('#nav-control').click();
-  await page.screenshot({path:'test-results/studio-'+viewport.width+'.png',fullPage:true,animations:'disabled'});
+  await page.screenshot({path:test.info().outputPath('studio-'+viewport.width+'.png'),fullPage:true,animations:'disabled'});
  });
 }
 
@@ -529,8 +529,10 @@ test('a saved mixed show with Music Assistant keeps playing after leaving Showbo
  const {context, page} = await setup();
  const builder = page.locator('#lighting-tools section').filter({hasText:'Showbouwer'});
  await builder.getByLabel('Shownaam').fill('Kerstshow');
+ await builder.getByLabel("Scèneovergang").selectOption("1000");
  await builder.getByLabel('Speler', {exact:true}).selectOption('media_player.ma_room');
  await builder.getByLabel('Nummer, afspeellijst of link').fill('library://playlist/42');
+ await builder.getByLabel("Wachttijd na muziekstart (ms)").fill("750");
  await builder.getByRole('button',{name:'Test muziek'}).click();
  await expect(builder.getByRole('status')).toHaveText('Muziektest speelt');
  await builder.getByRole('button',{name:'Stoppen'}).click();
@@ -539,12 +541,18 @@ test('a saved mixed show with Music Assistant keeps playing after leaving Showbo
  await builder.getByRole('button',{name:'Stap toevoegen'}).click();
  await builder.getByRole('button',{name:'Stap toevoegen'}).click();
  const steps = builder.locator('.lighting-show-step');
+ await expect(builder.locator('.show-duration')).toHaveText('0:06');
+ await steps.first().getByRole('button',{name:'Stap kopiëren'}).click();
+ await expect(builder.locator('.show-tracks button')).toHaveCount(3);
+ await steps.last().getByRole('button',{name:'Verwijderen'}).click();
+ await expect(builder.locator('.show-tracks button').last()).toContainText('0:03');
  await steps.nth(1).getByLabel('Groep').selectOption('hall');
  await steps.nth(1).getByRole('button',{name:'Omhoog'}).click();
  await builder.getByRole('button',{name:'Opslaan'}).click();
  await builder.getByRole('button',{name:'Afspelen'}).click();
  await expect(builder.getByRole('status')).toHaveText('Stap 1 / 2');
- expect(state.shows[0].music).toEqual({player:'media_player.ma_room',media_id:'library://playlist/42'});
+ expect(state.shows[0].fade_ms).toBe(1000);
+ expect(state.shows[0].music).toEqual({delay_ms:750,player:'media_player.ma_room',media_id:'library://playlist/42'});
  expect(state.shows[0].steps.map(step => [step.group, step.scene])).toEqual([['hall','cool'],['room','warm']]);
  await page.locator('#nav-settings').click();
  await context.close();
@@ -710,7 +718,7 @@ test('Mijn Huis shows an existing Twinkly group as a single panel and identifies
  await expect.poll(()=>world.evaluate(element=>element.style.transform)).not.toBe(before);
  await scene.focus();
  await scene.press('ArrowUp');
- await expect.poll(()=>world.evaluate(element=>element.style.transform)).toContain('rotateX(-27deg)');
+ await expect.poll(()=>world.evaluate(element=>element.style.transform)).toContain('rotateX(-46deg)');
 });
 
 test('Security Center shows runtime inventory, release links and local checks', async ({page}) => {
@@ -1030,6 +1038,7 @@ test('Mijn Huis joins 5 m walls and moves and resizes a light on another wall in
  const light = {id:'strip',name:'Lichtstrip',provider:'hue',capabilities:{},state:{},status:'online'};
  const walls = ['default','right','back','left'].map((id,slot) => ({
   id,name:id,slot,revision:id,photo_version:null,dimensions:{width_m:5,height_m:2.5},
+  placement:id === 'right' ? {x_m:3.5,z_m:.5,angle:85} : null,
   points:id === 'back' ? [[light.id,[50,50,16,3,25]]] : [],
  }));
  const updates = [];
@@ -1055,12 +1064,18 @@ test('Mijn Huis joins 5 m walls and moves and resizes a light on another wall in
  await open.click();
  const plan = page.locator('.house-3d');
  const floor = plan.locator('.house-3d-floor:not(.house-3d-ceiling)');
+ await plan.getByLabel('Wanden automatisch uitlijnen').check();
  await expect(plan.locator('.house-3d-ceiling')).toBeHidden();
  await plan.getByLabel('Plafond tonen').check();
  await expect(plan.locator('.house-3d-ceiling')).toBeVisible();
  await plan.getByLabel('Plafond tonen').uncheck();
  await expect(floor).toHaveCSS('width','325px');
  await expect(floor).toHaveCSS('height','325px');
+ await plan.getByRole('button',{name:'Bovenaanzicht'}).click();
+ const topView = await floor.boundingBox();
+ expect(topView.width).toBeGreaterThan(240);
+ expect(Math.abs(topView.width - topView.height)).toBeLessThan(1);
+ await plan.getByRole('button',{name:'Beginstand'}).click();
  const faces = plan.locator('.house-3d-wall');
  await expect(faces).toHaveCount(4);
  for (const face of await faces.all()) {
@@ -1069,7 +1084,9 @@ test('Mijn Huis joins 5 m walls and moves and resizes a light on another wall in
   await expect(face).toHaveAttribute('style',/translateZ\(162\.5px\)/);
  }
  const back = plan.locator('.house-3d-wall[data-wall="back"]');
+ await expect(back).toHaveClass(/house-3d-reverse/);
  const lamp = plan.locator('.house-3d-light[data-wall="back"]');
+ await expect(back.locator('.house-3d-light')).toHaveCount(1);
  const marker = lamp.locator('.house-3d-lamp-button');
  await marker.scrollIntoViewIfNeeded();
  const center = await marker.boundingBox();
@@ -1302,7 +1319,13 @@ test('Mijn Huis remembers room positions on the shared plan and shows them in 3D
  await page.route('**/lighting/projects/overview', route => route.fulfill({json:snapshot}));
  await page.route('**/lighting/projects/overview/room', route => {
   const body = route.request().postDataJSON();
-  expect(body).toEqual({room:1,x_m:6,z_m:1,revision:'initial'});
+  if (snapshot.revision === "updated") {
+   expect(body).toEqual({room:1,x_m:6.25,z_m:1,revision:"updated"});
+   snapshot.room_positions[1].x_m = body.x_m;
+   snapshot.revision = "precise";
+   return route.fulfill({json:snapshot});
+  }
+  expect(body).toEqual({room:1,x_m:6,z_m:1,revision:"initial"});
   snapshot.room_positions = {1:{x_m:6,z_m:1}};
   snapshot.revision = 'updated';
   return route.fulfill({json:snapshot});
@@ -1320,11 +1343,24 @@ test('Mijn Huis remembers room positions on the shared plan and shows them in 3D
  await page.mouse.up();
  await expect.poll(() => snapshot.revision).toBe('updated');
  await expect(tile).toHaveCSS('top','256px');
+ await page.locator(".house-coordinates select").selectOption("1");
+ await expect(page.locator(".house-coordinates").getByLabel("X (m)")).toHaveValue("6");
  await page.reload();
  await open.click();
  await expect(tile).toHaveCSS('top','256px');
+ await page.locator(".house-coordinates select").selectOption("1");
+ await expect(page.locator(".house-coordinates").getByLabel("X (m)")).toHaveValue("6");
  await page.getByRole('button',{name:'3D-weergave',exact:true}).click();
  await expect(page.locator('.house-3d-room').last()).toHaveAttribute('style',/translate3d\(195px, 0px, 32\.5px\)/);
+ const plan = page.locator(".house-3d");
+ await plan.getByLabel("Beeld verschuiven").check();
+ await plan.locator(".house-3d-scene").press("ArrowRight");
+ await expect(plan.locator(".house-3d-world")).toHaveCSS("translate","24px");
+ await plan.getByRole("button",{name:"Beginstand"}).click();
+ await expect(plan.getByLabel("Beeld verschuiven")).not.toBeChecked();
+ await page.locator(".house-coordinates").getByLabel("X (m)").fill("6.25");
+ await page.locator(".house-coordinates button[type=submit]").click();
+ await expect.poll(()=>snapshot.revision).toBe("precise");
 });
 
 test('Mijn Huis places and removes a ceiling light and reloads its saved position', async ({page}) => {
@@ -1414,3 +1450,187 @@ test('all main pages fit a narrow viewport and main spans a wide viewport', asyn
  await page.setViewportSize({width:2400,height:1000});
  await expect.poll(() => page.locator('main').evaluate(main => main.getBoundingClientRect().width)).toBe(2400);
 });
+
+test('Mijn Huis calibrates a mobile wall and previews a room rainbow without sending commands', async ({page}) => {
+ await page.setViewportSize({width:390,height:844});
+ const id='["hue","bridge","bulb"]';
+ const light={id,provider:'hue',name:'Lamp',status:'online',capabilities:{rgb:true},state:{on:true}};
+ const layout={revision:'first',photo_version:'photo',dimensions:{width_m:4,height_m:2},points:[]};
+ const writes=[];
+ await page.route('**/lighting', route => route.fulfill({json:{lights:[light],groups:{},scenes:{},connections:{}}}));
+ await page.route('**/lighting/projects/photo?*', route => route.fulfill({contentType:'image/svg+xml',
+  body:'<svg xmlns="http://www.w3.org/2000/svg" width="480" height="240"></svg>'}));
+ await page.route('**/lighting/projects', route => {
+  if(route.request().method()==='POST'){
+   const body=route.request().postDataJSON();
+   writes.push(body.action);
+   if(body.action==='calibrate'){
+    expect(body.corners).toHaveLength(4);
+    Object.assign(layout,{revision:'new',photo_version:'crop'});
+   } else if(body.action==='layout'){
+    Object.assign(layout,{revision:String(writes.length),points:body.points});
+   }
+  }
+  return route.fulfill({json:{shows:[],layout,room_revision:'room',room_points:layout.points.map(([key])=>[key,[50,50,100,0,1.5]]),playback:{state:'idle'}}});
+ });
+ await page.goto('http://127.0.0.1:8765/index.html#mijn-huis');
+ await page.getByRole('button',{name:'Foto rechtzetten'}).click();
+ const photo=page.locator('.house-room-photo');
+ for(const [x,y] of [[10,10],[210,10],[210,100],[10,100]]) await photo.click({position:{x,y}});
+ await expect(page.locator('.house-corner')).toHaveCount(4);
+ await page.locator('#house-page').getByRole('button',{name:'Opslaan',exact:true}).click();
+ await expect(photo).toHaveAttribute('src',/v=crop/);
+ await page.locator('.house-lamp-choice').first().click();
+ await photo.click({position:{x:120,y:65}});
+ const precision=page.locator('.house-precision');
+ await precision.getByRole('button',{name:'+90°'}).click();
+ await precision.getByLabel('X (%)').fill('40');
+ await precision.getByRole('button',{name:'Opslaan'}).click();
+ await expect.poll(()=>layout.points[0]?.[1][4]).toBe(90);
+ expect(layout.points[0][1][0]).toBe(40);
+ const effect=page.locator('.house-effects');
+ await effect.getByLabel('Hele kamer inclusief plafond').check();
+ await effect.getByLabel('Richting').selectOption('back');
+ await effect.getByLabel('Effect',{exact:true}).selectOption('rainbow');
+ await effect.getByLabel("Effect",{exact:true}).selectOption("snow");
+ await effect.getByLabel("Effect",{exact:true}).selectOption("tree");
+ await expect(effect.getByLabel("Hele kamer inclusief plafond")).toBeDisabled();
+ await effect.getByLabel('Volgorde tonen').check();
+ await expect(page.locator('.house-marker')).toHaveAttribute('data-order','1');
+ expect(writes).toEqual(['calibrate','layout','layout']);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+for (const width of [390, 1440]) {
+ test('Christmas templates preview and save without playing at ' + width, async ({page}) => {
+  await page.setViewportSize({width,height:900});
+  const state = newProjects();
+  const writes = [];
+  page.on('request', request => {
+   if (request.method() === 'POST' && request.url().includes('/lighting')) writes.push(request.postDataJSON().action);
+  });
+  const groups = {hall:{name:'Hal',kind:'room'}, tree:{name:'Boom',kind:'group'}, living:{name:'Woonkamer',kind:'room'}};
+  const scenes = {gold:{name:'Goud',group:'hall'}, red:{name:'Rood',group:'hall'},
+   snow:{name:'Sneeuw',group:'living'}, green:{name:'Groen',group:'tree'}};
+  await page.route('**/lighting', route => route.fulfill({json:{lights:[],groups,scenes,connections:{}}}));
+  await page.route('**/lighting/projects', mockProjects(state));
+  await page.route('**/lighting/projects/music-players', route => route.fulfill({json:{players:[]}}));
+  await page.goto('http://127.0.0.1:8765/index.html#home');
+  await page.locator('#nav-shows').click();
+  const panel = page.locator('.holiday-shows');
+  await panel.locator('summary').click();
+  const use = panel.getByRole('button',{name:'Gebruik als nieuwe show'});
+  await expect(panel.locator('.show-track > *')).toHaveCount(5);
+  await panel.getByLabel('Scène B').selectOption('gold');
+  await expect(use).toBeDisabled();
+  await panel.getByRole('button',{name:'Aftellen'}).click();
+  await expect(panel.locator('.show-track > *')).toHaveCount(11);
+  await expect(panel).toContainText('15 s');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  await use.click();
+  const builder = page.locator('.lighting-show-form');
+  await expect(builder.locator('.lighting-show-step')).toHaveCount(11);
+  await expect(builder.locator('.show-duration')).toHaveText('0:15');
+  await panel.locator('summary').click();
+  await panel.getByRole('button',{name:'Kamerfinale'}).click();
+  await expect(panel.locator('select')).toHaveCount(2);
+  await panel.getByRole('combobox',{name:'Hal'}).selectOption('');
+  await expect(use).toBeDisabled();
+  await panel.getByRole('combobox',{name:'Hal'}).selectOption('red');
+  page.once('dialog', dialog => dialog.dismiss());
+  await use.click();
+  await expect(builder.getByLabel('Shownaam')).toHaveValue('Aftellen');
+  page.once('dialog', dialog => dialog.accept());
+  await use.click();
+  await expect(builder.locator('.show-duration')).toHaveText('0:10');
+  expect(writes).toEqual([]);
+  await builder.getByRole('button',{name:'Opslaan',exact:true}).click();
+  await expect.poll(()=>state.shows.length).toBe(1);
+  expect(state.shows[0].steps).toEqual([{group:'hall',scene:'red',seconds:2},{group:'living',scene:'snow',seconds:8}]);
+  expect(writes).toEqual(['save']);
+ });
+}
+
+test('Holiday scheduling and Matter room diagnostics on mobile', async ({page}) => {
+ await page.setViewportSize({width:390,height:900});
+ const state = {...newProjects(), calendar:{}};
+ const groups = {hall:{name:'Hal',kind:'room',members:['plug']}};
+ const scenes = {gold:{name:'Goud',group:'hall'}};
+ const lights = [{id:'plug',name:'Kerstster',provider:'matter',status:'unavailable',outlet:true,capabilities:{power:true},state:{}}];
+ await page.route('**/lighting', route => route.fulfill({json:{lights,groups,scenes,connections:{}}}));
+ await page.route('**/lighting/projects', route => {
+   if (route.request().method()==='POST') {
+     const body = route.request().postDataJSON();
+     if (body.action==='schedule') state.calendar.a=body;
+     if (body.action==='unschedule') delete state.calendar[body.id];
+   }
+   return route.fulfill({json:state});
+ });
+ await page.route('**/lighting/projects/music-players', route => route.fulfill({json:{players:[]}}));
+ await page.goto('http://127.0.0.1:8765/index.html#home');
+ await page.locator('#nav-shows').click();
+ const panel = page.locator('.show-calendar');
+ await panel.locator('summary').click();
+ await panel.locator('.lighting-controls button').nth(1).click();
+ await panel.locator('form button').click();
+ await expect(panel.locator('.calendar-row')).toContainText('Goud');
+ expect(state.calendar.a).toMatchObject({kind:'scene',target:'gold',repeat:'yearly',date:expect.stringMatching(/-12-25$/)});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+ page.once('dialog', d=>d.accept());
+ await panel.locator('.calendar-row button').click();
+ await expect(panel.locator('.calendar-row')).toHaveCount(0);
+ await page.locator('#nav-tests').click();
+ await expect(page.locator('.lighting-diagnostics article').filter({hasText:'Kerstster'})).toHaveCount(2);
+});
+
+test('Showbouwer saves a winter effect as a timed room step', async ({page}) => {
+ const state = {...newProjects(),effects:{hall:['snow','tree']}};
+ const groups = {hall:{name:'Hal',kind:'room',members:[]}};
+ await page.route('**/lighting', route => route.fulfill({json:{lights:[],groups,scenes:{},connections:{}}}));
+ await page.route('**/lighting/projects', mockProjects(state));
+ await page.route('**/lighting/projects/music-players', route => route.fulfill({json:{players:[]}}));
+ await page.goto('http://127.0.0.1:8765/index.html#home');
+ await page.locator('#nav-shows').click();
+ const form = page.locator('.lighting-show-form');
+ await form.getByLabel('Shownaam').fill('Finale');
+ await form.getByRole('button',{name:'Stap toevoegen'}).click();
+ await form.locator('.lighting-show-step select').last().selectOption('tree');
+ await expect(form.locator('.show-track')).toContainText('Kerstboomfinale');
+ await form.getByRole('button',{name:'Opslaan'}).click();
+ await expect.poll(()=>state.shows[0]?.steps).toEqual([{group:'hall',effect:'tree',seconds:3}]);
+});
+
+for (const brand of ['hue','govee']) {
+ test('Test Center guides recovery for a single ' + brand + ' connection', async ({page}) => {
+  await page.setViewportSize({width:390,height:900});
+  const links = [{id:'first',address:'192.168.1.2',status:'online'},
+   {id:'second',address:'192.168.1.3',status:'unavailable'}];
+  const lights = [{id:'strip',name:'Strip',provider:'govee',status:'reported',capabilities:{},state:{}}];
+  await page.route('**/lighting', route => route.fulfill({json:{lights,groups:{},scenes:{},connections:{[brand]:links}}}));
+  const writes = [];
+  page.on('request',req=>{if(req.method()==='POST' && req.url().includes('/providers/')) writes.push(req.url().split('/').pop());});
+  await page.route('**/providers/'+brand+'/discover',route=>route.fulfill({json:{devices:brand==='hue'
+    ? [{bridge_id:'first',addresses:['192.168.1.22']},{bridge_id:'SECOND',addresses:['192.168.1.33']}]
+    : [{device:'first',ip:'192.168.1.22'},{device:'second',ip:'192.168.1.33'}]}}));
+  await page.goto('http://127.0.0.1:8765/index.html#home');
+  await page.locator('#nav-tests').click();
+  const panel = page.locator('.lighting-diagnostics');
+  await expect(panel).toContainText('LAN-status ontvangen');
+  await panel.getByLabel('Alleen aandachtspunten').check();
+  await expect(panel.locator('article')).toHaveCount(1);
+  await panel.getByRole('button',{name:'Verbinding herstellen · second'}).click();
+  const card = page.locator('#lighting-settings [data-provider='+brand+']');
+  await expect(card.getByLabel('Apparaat-ID')).toHaveValue('second');
+  await card.getByLabel('Alleen aandachtspunten').check();
+  await expect(card.locator('.lighting-connection:visible')).toHaveCount(1);
+  await card.getByRole('searchbox').fill('192.168.1.2');
+  await expect(card.locator('.lighting-connection:visible')).toHaveCount(0);
+  await card.getByRole('button',{name:'Zoek dit apparaat'}).click();
+  await card.getByRole('button',{name:'192.168.1.33'}).click();
+  await expect(card.getByLabel('LAN-adres')).toHaveValue('192.168.1.33');
+  await expect(card.getByLabel('Apparaat-ID')).toHaveValue('second');
+  if (brand==='hue') await expect(card.getByLabel('SHA256-vingerafdruk')).toHaveValue('');
+  expect(writes).toEqual(['discover']);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+ });
+}

@@ -1,3 +1,38 @@
+## 2.1.1
+
+- Filter het Test Center op aandachtspunten en open de juiste koppeling vanuit een onbereikbare Hue Bridge of Govee-lamp.
+- Zoek in Instellingen op ID of adres en controleer een gewijzigd LAN-adres voordat je opnieuw koppelt.
+
+## 2.1.0
+
+- Stel de wachttijd na de muziekstart in en laat kleur en helderheid geleidelijk wisselen tussen scènes van dezelfde groep. De tijdlijn houdt rekening met de duur van lampopdrachten.
+
+## 2.0.9
+
+- Centreer kamers op de plattegrond, stel hun positie in meters in en verschuif het 3D-beeld met muis, aanraking of toetsenbord.
+
+## 2.0.8
+
+- Voeg Sneeuwgolf en Kerstboomfinale als afzonderlijke stappen toe aan een opgeslagen show.
+
+## 2.0.7
+
+- Plan shows en kamerscènes eenmalig, dagelijks of jaarlijks met snelkeuzes voor de feestdagen.
+- Speel Sneeuwgolf en Kerstboomfinale af in Mijn Huis.
+- Voeg geselecteerde Matter-lampen en stopcontacten toe via Home Assistant en controleer verbindingen per kamer in het Test Center.
+
+## 2.0.6
+
+- Maak in de Showbouwer een kerstshow met eigen scènes. Bekijk Kerstgloed, Aftellen of Kamerfinale op de tijdlijn en pas de stappen aan voordat je opslaat.
+
+## 2.0.5
+
+- Refresh the light mixer with a horizontal master fader, colour-coded brand channels and scene details on desktop and mobile.
+- Mijn Huis ondersteunt vierpuntskalibratie, wandindelingen importeren en exporteren, nauwkeurige plaatsing en tijdcorrectie per lamp. Bekijk kamers van boven en lijn wanden automatisch uit.
+- Speel kleurverlopen en regenboogpatronen af over wanden en plafond. Controleer de stappen van een show op de tijdlijn en kopieer stappen.
+- Houd de muziekklok aan tijdens het verzenden van opdrachten. Isoleer fouten van Hue Bridges en herken herhaald ontbrekende Govee LAN-antwoorden.
+- Werk de 13 pakketten uit het voorstel voor 2.0.4 bij en voer de containercontrole zonder rootrechten uit.
+
 ## 2.0.3
 
 - Upgrade zeroconf to address reported fixable vulnerabilities.
