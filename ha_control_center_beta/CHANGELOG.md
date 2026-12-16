@@ -1,3 +1,10 @@
+# 0.2.0-beta.26
+
+- See the active scan phase, app, elapsed time and connected worker version.
+- Inspect image and package evidence alongside scanner-reported files and lines.
+- Rank apps by severity and use their Home Assistant names.
+- Require TLS 1.2 or newer for NextDNS probes.
+
 # 0.2.0-beta.25
 
 - Bekijk verkeershistorie met periodekeuze, interactieve grafiek en CSV op het dashboard.
