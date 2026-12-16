@@ -1,3 +1,9 @@
+# 0.2.0-beta.23
+
+- Selecteer meerdere apps tegelijk in de resultaten van een beveiligingsscan.
+- Combineer de appselectie met zoeken, ernst en fixstatus.
+- Exporteer alle gefilterde kwetsbaarheden als CSV, ook voorbij de huidige pagina.
+
 # 0.2.0-beta.22
 
 - Volg alle fasen van een beveiligingsscan en zie welke app nu wordt verwerkt.
