@@ -1,3 +1,10 @@
+# 0.2.0-beta.18
+
+- Klik op een app voor de eigen metingen en bestemmingen van de gekozen periode.
+- Bekijk IP-info met ASN, organisatie en domein uit live HA Bandwidth of de geïmporteerde cache.
+- Blader door de bestemmingen uit een import en exporteer het tijdverloop per app als CSV.
+- Netwerk- en beveiligingspanelen blijven bruikbaar wanneer een onafhankelijke bron uitvalt.
+
 # 0.2.0-beta.17
 
 - Vernieuwd verkeersdashboard met dag, week, maand, jaar, datumkeuze en losse download- en uploadgrafieken.
