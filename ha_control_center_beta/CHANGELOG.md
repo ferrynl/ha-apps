@@ -1,3 +1,9 @@
+# 0.2.0-beta.20
+
+- Start een kwetsbaarheidsscan vanuit Security checks en volg de voortgang.
+- Vernieuw zoekresultaten en scandekking automatisch na afloop of via de knop Resultaten vernieuwen.
+- Gebruik de vernieuwde CVE-worker in besturingsmodus om scanopdrachten te ontvangen.
+
 # 0.2.0-beta.19
 
 - Zoek afzonderlijke kwetsbaarheden op CVE, app, pakket, versie of titel.
