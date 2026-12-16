@@ -1,3 +1,10 @@
+# 0.2.0-beta.24
+
+- Bekijk leesbare appnamen, gerapporteerde vindlocaties en redenen voor ontbrekende scandekking. Werk de CVE-worker bij voor nieuwe vindlocaties.
+- Bekijk interactieve grafieken voor beveiliging, netwerk en bandbreedte op het dashboard.
+- Gebruik de vernieuwde zijbalk en vind de versie rechts in de bovenbalk.
+- Stel OpenWrt, het Zyxel-modem of de WAN-sensoren in op de netwerkpagina.
+
 # 0.2.0-beta.23
 
 - Selecteer meerdere apps tegelijk in de resultaten van een beveiligingsscan.
