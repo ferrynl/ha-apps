@@ -1,3 +1,10 @@
+# 0.2.0-beta.19
+
+- Zoek afzonderlijke kwetsbaarheden op CVE, app, pakket, versie of titel.
+- Filter op ernst en beschikbare fixes en bekijk de geïnstalleerde en herstelde versies per bevinding.
+- Bekijk per app of er een actuele scan bij de draaiende image hoort en of doorzoekbare details beschikbaar zijn.
+- Gebruik de vernieuwde Docker- en CVE-workers om detailgegevens te verzamelen.
+
 # 0.2.0-beta.18
 
 - Klik op een app voor de eigen metingen en bestemmingen van de gekozen periode.
