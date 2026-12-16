@@ -1,3 +1,8 @@
+# 0.2.0-beta.21
+
+- Herken de huidige Home Assistant-appcontainers bij het scannen en bij het koppelen van de resultaten aan draaiende images.
+- Meld expliciet wanneer geen scanbare apps zijn gevonden. Werk ook de CVE-worker bij naar beta 21.
+
 # 0.2.0-beta.20
 
 - Start een kwetsbaarheidsscan vanuit Security checks en volg de voortgang.
