@@ -1,3 +1,9 @@
+# 0.2.0-beta.22
+
+- Volg alle fasen van een beveiligingsscan en zie welke app nu wordt verwerkt.
+- Bekijk de voortgang per image en per app, de verstreken tijd en de uitkomsten per app.
+- Werk de CVE-worker ook bij naar beta 22 om de voortgang te zien.
+
 # 0.2.0-beta.21
 
 - Herken de huidige Home Assistant-appcontainers bij het scannen en bij het koppelen van de resultaten aan draaiende images.
