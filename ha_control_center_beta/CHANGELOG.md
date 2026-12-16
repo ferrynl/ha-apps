@@ -1,3 +1,10 @@
+# 0.2.0-beta.17
+
+- Vernieuwd verkeersdashboard met dag, week, maand, jaar, datumkeuze en losse download- en uploadgrafieken.
+- Bekijk server, apps, IP-adressen en apparaten of vergelijk server, OpenWrt en modem.
+- Filter en sorteer bestemmingen en exporteer de gekozen verkeersperiode als CSV.
+- Kies tussen live HA Bandwidth via Home Assistant-ingress en geïmporteerde historie. Sensortotalen staan afzonderlijk als alleen die gegevens beschikbaar zijn.
+
 # 0.2.0-beta.16
 
 - Bewaar recente performancemetingen, netwerkgezondheid en wijzigingen in collectorstatus over een herstart.
