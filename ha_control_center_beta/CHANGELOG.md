@@ -1,3 +1,9 @@
+# 0.2.0-beta.25
+
+- Bekijk verkeershistorie met periodekeuze, interactieve grafiek en CSV op het dashboard.
+- Bekijk ook netwerk-, beveiligings-, prestatie-, opslag- en back-upmetingen op het dashboard.
+- Zie hoeveel pakketten Trivy heeft gedetecteerd en lees bestand en regel afzonderlijk waar die beschikbaar zijn. Werk de CVE-worker bij voor nieuwe meetgegevens.
+
 # 0.2.0-beta.24
 
 - Bekijk leesbare appnamen, gerapporteerde vindlocaties en redenen voor ontbrekende scandekking. Werk de CVE-worker bij voor nieuwe vindlocaties.
