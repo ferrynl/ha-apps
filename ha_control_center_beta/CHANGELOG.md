@@ -1,3 +1,9 @@
+# 0.2.0-beta.27
+
+- Keep the scan timeline after a short run and show the failed app and failure category.
+- Check that the view uses the snapshot published for the latest scan.
+- Distinguish missing package evidence from a scan that found no known CVEs.
+
 # 0.2.0-beta.26
 
 - See the active scan phase, app, elapsed time and connected worker version.
