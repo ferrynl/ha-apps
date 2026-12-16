@@ -1,3 +1,11 @@
+# 0.2.0-beta.16
+
+- Bewaar recente performancemetingen, netwerkgezondheid en wijzigingen in collectorstatus over een herstart.
+- Toon CVE-aantallen wanneer de scan overeenkomt met de laatst gemeten draaiende image.
+- Toon de uploadvoortgang bij de migratiepreview en controleer bij import de hash van het beoordeelde bestand.
+- Sorteer opslagmetingen en toon of de SMART-collector is ingeschakeld.
+- Controleer de migratie, workerrechten en hardware op de eigen HAOS-installatie vóór de overstap.
+
 # 0.2.0-beta.15
 
 - Ververs snapshot- en importstatus na migratieacties en wis de instellingenpreview bij het wisselen van bron.
