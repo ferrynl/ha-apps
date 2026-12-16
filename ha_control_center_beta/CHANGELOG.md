@@ -1,3 +1,10 @@
+# 0.2.0-beta.15
+
+- Ververs snapshot- en importstatus na migratieacties en wis de instellingenpreview bij het wisselen van bron.
+- Toon geverifieerde rijtellingen en uitgesloten tabellen voor HA Bandwidth.
+- Toon geïmporteerde Security Center-observaties en voeg netwerkgezondheid en collectordiagnostiek toe.
+- Controleer de geschiedenis, instellingen en terugdraaiing op HAOS vóór de overstap. Bewaar de bronapps en back-ups.
+
 # 0.2.0-beta.14
 
 - Ondersteun poortnummer -1 voor historische netwerkbestemmingen zonder herkenbare transportpoort.
