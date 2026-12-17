@@ -1,6 +1,7 @@
 # Pro 0.2.0-beta.6
-- Update SQLite and all affected BusyBox packages for CVE-2026-119586 and CVE-2026-38753.
-- Verify both immutable AMD64 and ARM64 images before catalog promotion.
+- Update SQLite, BusyBox and musl for CVE-2026-119586, CVE-2026-38753 and CVE-2026-107891.
+- Native AMD64 and ARM64 images passed automated acceptance. Independent scans of both published images each detected 32 packages and reported zero known CVEs at scan time.
+- Upgrade and rescan on physical Home Assistant OS are pending. [Security fix and verification](https://github.com/ferrynl/Security-Center/issues/30)
 # Pro 0.2.0-beta.5
 - Responsive storage and backup tables with adaptive units and explicit missing values.
 - Optional SMART collector for SATA and NVMe, disk health tables and 30-day temperature and wear history.
