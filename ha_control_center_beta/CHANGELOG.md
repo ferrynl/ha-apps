@@ -1,3 +1,8 @@
+# 0.2.0-beta.34
+
+- Add an imported security history chart for matched build observations.
+- Download aggregate security diagnostics with running-image coverage and runtime checks.
+
 # 0.2.0-beta.33
 
 - Use clearer coverage labels throughout the app.
