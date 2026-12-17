@@ -1,3 +1,6 @@
+# Pro 0.2.0-beta.6
+- Update SQLite and all affected BusyBox packages for CVE-2026-119586 and CVE-2026-38753.
+- Verify both immutable AMD64 and ARM64 images before catalog promotion.
 # Pro 0.2.0-beta.5
 - Responsive storage and backup tables with adaptive units and explicit missing values.
 - Optional SMART collector for SATA and NVMe, disk health tables and 30-day temperature and wear history.
