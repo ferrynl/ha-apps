@@ -1,3 +1,7 @@
+# 0.2.0-beta.29
+
+- Reissue the startup fix with a standard beta increment so Home Assistant can offer it as an update from beta 28.
+
 # 0.2.0-beta.28.1
 
 - Use the image's absolute Python path when Supervisor starts the worker.
