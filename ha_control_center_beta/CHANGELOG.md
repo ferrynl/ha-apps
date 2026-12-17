@@ -1,3 +1,8 @@
+# 0.2.0-beta.35
+
+- Remove the imported security observations view and its chart.
+- Show a compact web process security summary and clearer coverage wording.
+
 # 0.2.0-beta.34
 
 - Add an imported security history chart for matched build observations.
