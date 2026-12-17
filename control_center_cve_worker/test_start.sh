@@ -47,7 +47,7 @@ for _ in {1..20}; do
   sleep .2
 done
 test -S "$work/docker.sock"
-docker run -d --name "$name" --network none --env PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+docker run -d --name "$name" --network none --env HOME=/root --env PATH=/usr/sbin:/usr/bin:/sbin:/bin \
   -v "$work/share:/share" -v "$work/docker.sock:/var/run/docker.sock" "$image" >/dev/null
 check_worker() {
   for _ in {1..20}; do
@@ -58,7 +58,7 @@ check_worker() {
     sleep .5
   done
   docker exec --user 10001:10001 "$name" /usr/local/bin/python -c \
-    'import json; from pathlib import Path; from control_center.scan_control import ask_worker; assert ask_worker("status")["state"] == "idle"; assert ask_worker("status")["managed_controls"]; assert Path("/share/control-center-evidence/docker.json").is_file(); p = Path("/share/control-center-evidence"); assert p.stat().st_uid == 10001; assert json.loads((p / "docker.json").read_text())["status"] == "partial"; assert "Uid:\t10001" in Path("/proc/1/status").read_text(); assert b"PATH=/usr/local/bin:/usr/bin:/bin" in Path("/proc/1/environ").read_bytes().split(b"\0"); assert Path("/usr/local/bin/trivy").is_file(); assert ask_worker("clear")["state"] == "cleared"; assert json.loads((p / "cve.json").read_text())["apps"] == []'
+    'import json; from pathlib import Path; from control_center.scan_control import ask_worker; assert ask_worker("status")["state"] == "idle"; assert ask_worker("status")["managed_controls"]; assert Path("/share/control-center-evidence/docker.json").is_file(); p = Path("/share/control-center-evidence"); assert p.stat().st_uid == 10001; assert json.loads((p / "docker.json").read_text())["status"] == "partial"; assert "Uid:\t10001" in Path("/proc/1/status").read_text(); assert b"PATH=/usr/local/bin:/usr/bin:/bin" in Path("/proc/1/environ").read_bytes().split(b"\0"); assert Path("/usr/local/bin/trivy").is_file(); home = next(value[5:] for value in Path("/proc/1/environ").read_bytes().split(b"\0") if value.startswith(b"HOME=")); assert home.startswith(b"/tmp/control-center-worker-"); assert Path(home.decode()).stat().st_uid == 10001; assert ask_worker("clear")["state"] == "cleared"; assert json.loads((p / "cve.json").read_text())["apps"] == []'
 }
 check_worker
 docker restart -t 1 "$name" >/dev/null
