@@ -31,7 +31,7 @@ jobs:
             digest='sha256:9adf7b8163ab065bd99d57231cab8b22613c1506fd3add19d71402b22a344b47'
             if [[ "$arch" == aarch64 ]]; then
               platform=arm64
-              digest='sha256:32f288f33d040a2aa4f10a759c533202973f12fcaa74141d02706cd4877d5d9c'
+              digest='sha256:1b481beef9745266e8d4b65a0eb0a4297895eee3a1a240fa6899462a85565fe5'
             fi
             image="${template/\{arch\}/$arch}:$version"
             docker pull --platform "linux/$platform" "$image"
