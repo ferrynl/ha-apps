@@ -1,3 +1,3 @@
 build_from:
-  amd64: ghcr.io/ferrynl/ha-control-center-cve-worker-amd64@sha256:60a0aae30fe4ecd0079108b6506cf4838d94350717604afacaeee3366eae5558
-  aarch64: ghcr.io/ferrynl/ha-control-center-cve-worker-aarch64@sha256:7025338c8f0120a02d15c0c40bfcbb0831d3016f2953ca16ddeb2f808d079a69
+  amd64: ghcr.io/ferrynl/ha-control-center-cve-worker-amd64@sha256:70941f022a46e57935b293d532b9449bc60722d640a5fc87550b95beb7838cab
+  aarch64: ghcr.io/ferrynl/ha-control-center-cve-worker-aarch64@sha256:d8fe5d46043cf499f7357d84d1d8106a376b008b3a8464dfac2800ef9b730845

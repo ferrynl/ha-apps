@@ -28,10 +28,10 @@ jobs:
           test "$template" = 'ghcr.io/ferrynl/ha-control-center-{arch}'
           for arch in amd64 aarch64; do
             platform="$arch"
-            digest='sha256:a435bfcf97c3214166bc956541f1daa6bfacaeb0d8a8a8da08a81328b8b90c84'
+            digest='sha256:4835ebb01dd46a1800bf4e9e3f35bc97eb4ab2cee1c4cd163ec9a0c5dfc20b71'
             if [[ "$arch" == aarch64 ]]; then
               platform=arm64
-              digest='sha256:43f769a95da711a460fca6d44efc89506d2434c91d1ff80fdedef9b393d26976'
+              digest='sha256:32f288f33d040a2aa4f10a759c533202973f12fcaa74141d02706cd4877d5d9c'
             fi
             image="${template/\{arch\}/$arch}:$version"
             docker pull --platform "linux/$platform" "$image"
