@@ -1,3 +1,8 @@
+# 0.2.0-beta.28.1
+
+- Use the image's absolute Python path when Supervisor starts the worker.
+- Restore the worker's executable search path for Trivy and test startup and restart with a restricted path.
+
 # 0.2.0-beta.28
 
 - Update to the verified Control Center beta 28 scanner image.

@@ -9,7 +9,7 @@ cleanup() {
   docker rm -f "$name" >/dev/null 2>&1 || true
   if [[ -n "${server:-}" ]]; then kill "$server" 2>/dev/null || true; fi
   if [[ -d "$work/share/control-center-evidence" ]]; then
-    docker run --rm --entrypoint python -v "$work/share:/share" "$image" \
+    docker run --rm --entrypoint /usr/local/bin/python -v "$work/share:/share" "$image" \
       -c 'import shutil; shutil.rmtree("/share/control-center-evidence")' || true
   fi
   rm -rf "$work"
@@ -47,18 +47,18 @@ for _ in {1..20}; do
   sleep .2
 done
 test -S "$work/docker.sock"
-docker run -d --name "$name" --network none \
+docker run -d --name "$name" --network none --env PATH=/usr/sbin:/usr/bin:/sbin:/bin \
   -v "$work/share:/share" -v "$work/docker.sock:/var/run/docker.sock" "$image" >/dev/null
 check_worker() {
   for _ in {1..20}; do
-    if docker exec --user 10001:10001 "$name" python -c \
+    if docker exec --user 10001:10001 "$name" /usr/local/bin/python -c \
       'from control_center.scan_control import ask_worker; assert ask_worker("status")["state"] == "no_apps"' 2>/dev/null; then
       break
     fi
     sleep .5
   done
-  docker exec --user 10001:10001 "$name" python -c \
-    'import json; from pathlib import Path; from control_center.scan_control import ask_worker; assert ask_worker("status")["state"] == "no_apps"; p = Path("/share/control-center-evidence"); assert p.stat().st_uid == 10001; assert json.loads((p / "docker.json").read_text())["status"] == "partial"; assert "Uid:\t10001" in Path("/proc/1/status").read_text()'
+  docker exec --user 10001:10001 "$name" /usr/local/bin/python -c \
+    'import json; from pathlib import Path; from control_center.scan_control import ask_worker; assert ask_worker("status")["state"] == "no_apps"; p = Path("/share/control-center-evidence"); assert p.stat().st_uid == 10001; assert json.loads((p / "docker.json").read_text())["status"] == "partial"; assert "Uid:\t10001" in Path("/proc/1/status").read_text(); assert b"PATH=/usr/local/bin:/usr/bin:/bin" in Path("/proc/1/environ").read_bytes().split(b"\0"); assert Path("/usr/local/bin/trivy").is_file()'
 }
 check_worker
 docker restart -t 1 "$name" >/dev/null
