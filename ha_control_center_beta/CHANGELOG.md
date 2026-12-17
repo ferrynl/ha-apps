@@ -1,3 +1,8 @@
+# 0.2.0-beta.28
+
+- Clarify package-version and optional detection-location evidence in Security.
+- Show the app store companion when there is no scan worker connection.
+
 # 0.2.0-beta.27
 
 - Keep the scan timeline after a short run and show the failed app and failure category.
