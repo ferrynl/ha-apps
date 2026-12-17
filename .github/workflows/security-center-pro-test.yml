@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/security-center-pro-test.yml']
+  pull_request:
+    paths: ['.github/workflows/security-center-pro-test.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -22,22 +24,23 @@ jobs:
           for arch in amd64 aarch64; do
             platform="$arch"
             if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
-            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-ec00e632520a95a0bbe8d0cff5d0b26abf414941"
+            image="ghcr.io/ferrynl/security-center-pro-$arch:candidate-41ba0d5f6228f7a688a56ccbd60f7f4d9eaeaf5e"
             docker pull --platform "linux/$platform" "$image"
             test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
             curl --fail --silent --show-error --max-time 20 \
-              "https://raw.githubusercontent.com/ferrynl/Security-Center/main/release-evidence/ec00e632520a95a0bbe8d0cff5d0b26abf414941/$arch.json" -o "$arch.json"
-            digest="$(jq -er --arg arch "$arch" 'select(.sha == "ec00e632520a95a0bbe8d0cff5d0b26abf414941" and .version == "0.2.0-beta.3" and .architecture == $arch) | .digest | select(test("^sha256:[0-9a-f]{64}$"))' "$arch.json")"
+              "https://raw.githubusercontent.com/ferrynl/Security-Center/main/release-evidence/41ba0d5f6228f7a688a56ccbd60f7f4d9eaeaf5e/$arch.json" -o "$arch.json"
+            digest="$(jq -er --arg arch "$arch" 'select(.sha == "41ba0d5f6228f7a688a56ccbd60f7f4d9eaeaf5e" and .version == "0.2.0-beta.6" and .architecture == $arch) | .digest | select(test("^sha256:[0-9a-f]{64}$"))' "$arch.json")"
             docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" \
               | grep -Fx "ghcr.io/ferrynl/security-center-pro-$arch@$digest"
           done
       - name: Publish explicitly labeled test manifest
+        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           mkdir -p security_center_pro_test
           cat > security_center_pro_test/config.yaml <<'YAML'
           name: Security Center Pro (test)
-          version: "candidate-ec00e632520a95a0bbe8d0cff5d0b26abf414941"
+          version: "candidate-41ba0d5f6228f7a688a56ccbd60f7f4d9eaeaf5e"
           image: ghcr.io/ferrynl/security-center-pro-{arch}
           url: https://github.com/ferrynl/Security-Center
           slug: security_center_pro_test
@@ -55,8 +58,17 @@ jobs:
           homeassistant_api: false
           hassio_api: true
           hassio_role: manager
-          options: {}
-          schema: {}
+          full_access: true
+          privileged:
+            - SYS_RAWIO
+            - SYS_ADMIN
+          map:
+            - type: share
+              read_only: false
+          options:
+            smart_enabled: false
+          schema:
+            smart_enabled: bool
           YAML
           cat > security_center_pro_test/DOCS.md <<'DOC'
           # Security Center Pro test channel
@@ -66,6 +78,18 @@ jobs:
           Review diagnostic exports before sharing. No local image build.
           DOC
           cat > security_center_pro_test/CHANGELOG.md <<'DOC'
+          # Pro 0.2.0-beta.6
+          - Update SQLite and all affected BusyBox packages for CVE-2026-119586 and CVE-2026-38753.
+          - Verify both immutable AMD64 and ARM64 images before catalog promotion.
+          # Pro 0.2.0-beta.5
+          - Responsive storage and backup tables with adaptive units and explicit missing values.
+          - Optional SMART collector for SATA and NVMe, disk health tables and 30-day temperature and wear history.
+          - SMART requires additional hardware access; it is disabled by default. Disabling protection mode reduces container isolation. Physical disk access is not yet validated on HAOS.
+          - Both native release images passed automated acceptance and OS package vulnerability scans.
+          # Pro 0.2.0-beta.4 (#13, #20, #21)
+          - Show explicit central Home Assistant backup membership for installed apps using bounded Supervisor requests. Restore verification remains unavailable.
+          - Include allowlisted disk device, sector and configuration context in grouped incidents without exposing raw logs.
+          - Verified native AMD64 and ARM64 images and automated acceptance tests. Real HAOS acceptance remains pending.
           # Pro 0.2.0-beta.3 (#23)
           - Show published vulnerability evidence for the matching Pro build, including package coverage and available fixes.
           - Import version-matched administrator reports from supported installed apps and show update status.
