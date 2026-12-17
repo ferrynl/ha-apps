@@ -1,3 +1,7 @@
+# 0.2.0-beta.30
+
+- Use the managed CVE worker for scan actions. Choose apps, stop a scan or clear findings after confirmation.
+
 # 0.2.0-beta.28
 
 - Clarify package-version and optional detection-location evidence in Security.

@@ -1,6 +1,6 @@
-ARG BUILD_FROM
-FROM ${BUILD_FROM}
+FROM ghcr.io/ferrynl/ha-control-center-cve-worker-amd64@sha256:148403f3cfea13e962f18e413d677f134f6d94ce4aca2329757e0ff3ae49bcdc
 COPY start.py /app/start_managed_worker.py
 # Bootstrap provisions the shared directory and adopts the Docker socket group.
 USER 0:0
+ENV CC_SUPERVISOR_MANAGED=1
 ENTRYPOINT ["/usr/local/bin/python", "/app/start_managed_worker.py"]

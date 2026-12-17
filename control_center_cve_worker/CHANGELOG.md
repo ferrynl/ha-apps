@@ -1,3 +1,8 @@
+# 0.2.0-beta.30
+
+- Build from the correct pinned scanner image on HAOS using native Dockerfiles.
+- Accept selected scans, cancellation and clearing through Control Center. Startup refreshes the app inventory without running a full scan.
+
 # 0.2.0-beta.29
 
 - Reissue the startup fix with a standard beta increment so Home Assistant can offer it as an update from beta 28.

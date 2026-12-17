@@ -1,0 +1,6 @@
+FROM ghcr.io/ferrynl/ha-control-center-cve-worker-aarch64@sha256:169a4dda5dd4d62bbaf3b86a7d0f6c6964272ae5615a69623f0f8577825b91c4
+COPY start.py /app/start_managed_worker.py
+# Bootstrap provisions the shared directory and adopts the Docker socket group.
+USER 0:0
+ENV CC_SUPERVISOR_MANAGED=1
+ENTRYPOINT ["/usr/local/bin/python", "/app/start_managed_worker.py"]
