@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: ['.github/workflows/security-center-pro-test.yml']
+  pull_request:
+    paths: ['.github/workflows/security-center-pro-test.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -32,6 +34,7 @@ jobs:
               | grep -Fx "ghcr.io/ferrynl/security-center-pro-$arch@$digest"
           done
       - name: Publish explicitly labeled test manifest
+        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           mkdir -p security_center_pro_test
@@ -55,8 +58,17 @@ jobs:
           homeassistant_api: false
           hassio_api: true
           hassio_role: manager
-          options: {}
-          schema: {}
+          full_access: true
+          privileged:
+            - SYS_RAWIO
+            - SYS_ADMIN
+          map:
+            - type: share
+              read_only: false
+          options:
+            smart_enabled: false
+          schema:
+            smart_enabled: bool
           YAML
           cat > security_center_pro_test/DOCS.md <<'DOC'
           # Security Center Pro test channel
