@@ -3,6 +3,7 @@ import ctypes
 import os
 import stat
 import sys
+import tempfile
 
 UID = 10001
 EVIDENCE = "control-center-evidence"
@@ -47,6 +48,7 @@ def main():
     os.setuid(UID)
     os.umask(0o027)
     os.environ["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+    os.environ["HOME"] = tempfile.mkdtemp(prefix="control-center-worker-")
     if not os.access("/var/run/docker.sock", os.R_OK | os.W_OK):
         raise PermissionError("CVE worker cannot access the Docker API socket")
     if not os.access(f"/share/{EVIDENCE}", os.W_OK | os.X_OK):

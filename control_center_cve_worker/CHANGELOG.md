@@ -1,3 +1,7 @@
+# 0.2.0-beta.31
+
+- Give Trivy a private, writable home directory after the worker drops root privileges. Fix scans that stopped after the vulnerability database download because Trivy tried to read modules under /root.
+
 # 0.2.0-beta.30
 
 - Build from the correct pinned scanner image on HAOS using native Dockerfiles.
