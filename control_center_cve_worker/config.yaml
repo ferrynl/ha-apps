@@ -1,6 +1,6 @@
 name: Control Center CVE Worker
 slug: control_center_cve_worker
-version: "0.2.0-beta.28"
+version: "0.2.0-beta.28.1"
 description: Scan installed Home Assistant app images for known package vulnerabilities
 url: https://github.com/ferrynl/ha-control-center
 arch:
