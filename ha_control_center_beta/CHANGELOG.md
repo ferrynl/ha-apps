@@ -1,3 +1,9 @@
+# 0.2.0-beta.33
+
+- Use clearer coverage labels throughout the app.
+- See per-app scan evidence dates and quickly select or clear all eligible scan targets.
+- Install the updated CVE worker for local Docker image diagnostics and retention of fresh same-image evidence after a failed rescan.
+
 # 0.2.0-beta.32
 
 - Compare WAN period totals, inspect interactive DNS charts and search observed device traffic by date in Network & devices.

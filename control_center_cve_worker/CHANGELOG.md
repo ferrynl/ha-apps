@@ -1,3 +1,8 @@
+# 0.2.0-beta.33
+
+- Diagnose Docker image access failures separately from scanner failures.
+- Retain fresh scan evidence for the same image when rescanning fails.
+
 # 0.2.0-beta.31
 
 - Give Trivy a private, writable home directory after the worker drops root privileges. Fix scans that stopped after the vulnerability database download because Trivy tried to read modules under /root.
