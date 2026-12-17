@@ -1,3 +1,9 @@
+# 0.2.0-beta.32
+
+- Compare WAN period totals, inspect interactive DNS charts and search observed device traffic by date in Network & devices.
+- Configure OpenWrt, modem and NextDNS on the dedicated Network settings page.
+- Use related-page shortcuts, measurement cards, storage app search and backup type filters across the app.
+
 # 0.2.0-beta.30
 
 - Use the managed CVE worker for scan actions. Choose apps, stop a scan or clear findings after confirmation.
