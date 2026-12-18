@@ -1216,7 +1216,8 @@ test('2D floor plan saves wall drag and controls the selected room light', async
  await floor.getByRole('button',{name:'Aan',exact:true}).click();
  await expect.poll(() => commands).toEqual([{id:'lamp',action:'power',value:true}]);
  const wall = floor.getByRole('button',{name:'Verplaats Kantoormuur'});
- await wall.scrollIntoViewIfNeeded();
+ await wall.evaluate(element => element.scrollIntoView({block:'center', behavior:'instant'}));
+ await wall.hover();
  const box = await wall.boundingBox();
  const x = box.x + box.width / 2, y = box.y + box.height / 2;
  await page.mouse.move(x,y);
