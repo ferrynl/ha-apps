@@ -115,6 +115,7 @@ button:hover,.mixdesk button:hover{background:#2a313c;filter:none}.mixdesk butto
 <a id="nav-control" href="#bediening"><img class="brand-wordmark brand-wordmark-twinkly" src="twinkly-nav-logo.svg" alt="Twinkly"></a>
 <a id="nav-hue" href="#hue"><img class="brand-wordmark brand-wordmark-hue" src="hue-app-icon.webp" alt="Philips Hue"></a>
 <a id="nav-govee" href="#govee"><img class="brand-wordmark brand-wordmark-govee" src="govee-logo.png" alt="Govee"></a>
+<a id="nav-demos" href="#demos">Demo’s</a>
 <a id="nav-tests" href="#testcontrole"></a>
 <a id="nav-network" href="#security-center"></a>
 <a id="nav-shows" href="#showbouwer">Showbouwer</a>
@@ -200,6 +201,19 @@ button:hover,.mixdesk button:hover{background:#2a313c;filter:none}.mixdesk butto
 <div class="controls"><button id="network-name-save" type="submit"></button><button id="network-name-cancel" type="button"></button></div>
 </form>
 </dialog>
+<section id="demos-page" aria-labelledby="demos-title" hidden>
+  <div class="demo-header">
+    <h2 id="demos-title">Lichtshows</h2>
+    <p id="demos-intro"></p>
+    <div class="demo-controls">
+      <label><span id="demo-target-label"></span><select id="demo-target"></select></label>
+      <label><span id="demo-level-label"></span><span class="demo-slider"><input id="demo-level" type="range" min="1" max="100" value="60"><output id="demo-level-value" for="demo-level">60%</output></span></label>
+      <button id="demo-stop" type="button" disabled></button>
+    </div>
+    <p id="demo-status" role="status"></p>
+  </div>
+  <div id="demo-grid" class="demo-grid"></div>
+</section>
 <section id="tests-page" hidden>
 <h2 id="tests-title"></h2><p id="tests-help"></p>
 <div class="test-center-layout">
@@ -434,6 +448,7 @@ const patternCategories = {
 const categoryIds = ['classic','winter','lounge','nature','neon','sparkle'];
 let selectedCategory = 'classic';
 function patternName(id) {
+  if (id.startsWith('demo:')) return status?.demos?.[id.slice(5)]?.name || id.slice(5);
   if (id === 'rgb-test') return 'RGB Test (3 s)';
   if (id.startsWith('matrix:')) return matrixCatalog.find(item => 'matrix:' + item.id === id)?.name || id.slice(7);
   return extraPatterns[id]?.[1] || patternLabels[lang.value][3+Object.keys(patternStyles).indexOf(id)] || id;
@@ -855,6 +870,7 @@ const devicePanelText={nl:['Apparaatbeheer','Individuele ledmapping','Draaien','
 function renderIndividualTests(){const target=byId('individual-tests-target');const devices=status?.devices||[];const signature=JSON.stringify(devices.map(d=>[d.id,d.name]));if(target.dataset.signature!==signature){const previous=target.value;target.replaceChildren(...devices.map(d=>new Option(d.name,d.id)));if(devices.some(d=>d.id===previous))target.value=previous;target.dataset.signature=signature;}for(const card of cards.values())card.testPanel.hidden=card.id!==target.value;}
 byId('individual-tests-target').onchange=renderIndividualTests;
 function render() {
+  renderDemos();
   renderBuilder();
   renderPatterns();
   renderMonitor();
@@ -1849,12 +1865,100 @@ async function refreshNetwork() {
 byId('network-refresh').onclick = refreshNetwork;
 document.addEventListener('visibilitychange',() => { if (!document.hidden) refreshNetwork(); });
 
+const demoLabels = {
+  nl: ['Demo’s','Lichtshows','Razende kleuren en kamerbrede lichtshows voor je Twinkly-lampen.','Lampen','Helderheid','Stop demo','Hele kamer','Speel af','Speelt','Starten…','Voeg een Twinkly-lamp toe om een demo af te spelen.'],
+  en: ['Demos','Light shows','Fast colours and room-wide light shows for your Twinkly lights.','Lights','Brightness','Stop demo','Whole room','Play','Playing','Starting…','Add a Twinkly light to play a demo.'],
+  es: ['Demos','Espectáculos de luces','Colores rápidos y espectáculos para iluminar toda la habitación.','Luces','Brillo','Detener','Toda la habitación','Reproducir','En curso','Iniciando…','Añade una luz Twinkly para reproducir una demo.'],
+  de: ['Demos','Lichtshows','Rasante Farben und Lichtshows für den ganzen Raum.','Leuchten','Helligkeit','Demo stoppen','Ganzer Raum','Abspielen','Läuft','Wird gestartet…','Füge eine Twinkly-Leuchte hinzu, um eine Demo abzuspielen.'],
+};
+const demoTarget = byId('demo-target');
+const demoLevel = byId('demo-level');
+const demoCards = new Map();
+let demoControlsSignature = '', demoCatalogSignature = '';
+demoLevel.oninput = () => { byId('demo-level-value').value = demoLevel.value + '%'; };
+byId('demo-stop').onclick = async () => {
+  const button = byId('demo-stop');
+  await perform(button, async () => {
+    await request('sequences', {action:'stop-demo'});
+    return t('done');
+  });
+  renderDemos();
+};
+
+function renderDemos() {
+  const labels = demoLabels[lang.value];
+  ['nav-demos','demos-title','demos-intro','demo-target-label','demo-level-label','demo-stop']
+    .forEach((id,index) => { byId(id).textContent = labels[index]; });
+  const targets = [['*', labels[6]], ...Object.entries(visibleGroups())
+    .filter(([,group]) => group.members.length).map(([id,group]) => [id,group.name])];
+  const targetSignature = JSON.stringify(targets);
+  if (targetSignature !== demoControlsSignature) {
+    const previous = demoTarget.value;
+    demoTarget.replaceChildren(...targets.map(([id,name]) => new Option(name,id)));
+    if (targets.some(([id]) => id === previous)) demoTarget.value = previous;
+    demoControlsSignature = targetSignature;
+  }
+  const catalog = status?.demos || {};
+  const catalogSignature = JSON.stringify([lang.value, catalog]);
+  if (catalogSignature !== demoCatalogSignature) {
+    demoCatalogSignature = catalogSignature;
+    const grid = byId('demo-grid');
+    grid.replaceChildren();
+    demoCards.clear();
+    for (const [id,demo] of Object.entries(catalog)) {
+      const card = document.createElement('article');
+      card.className = 'demo-card lighting-card';
+      if (id === 'encore') card.classList.add('demo-finale');
+      const art = document.createElement('div');
+      art.className = 'demo-art';
+      art.setAttribute('aria-hidden','true');
+      art.style.setProperty('--demo-colors',demo.colors.join(', '));
+      const title = document.createElement('h3');
+      title.textContent = demo.name;
+      const description = document.createElement('p');
+      description.textContent = demo[lang.value] || demo.en;
+      const footer = document.createElement('div');
+      footer.className = 'demo-card-footer';
+      const duration = document.createElement('span');
+      duration.textContent = demo.seconds + ' s';
+      const play = document.createElement('button');
+      play.type = 'button';
+      play.className = 'primary';
+      play.setAttribute('aria-label', labels[7] + ' · ' + demo.name);
+      play.onclick = async () => {
+        await perform(play, async () => {
+          await request('sequences', {action:'demo', id, group:demoTarget.value, level:demoLevel.valueAsNumber});
+          return t('done');
+        });
+        renderDemos();
+      };
+      footer.append(duration, play);
+      card.append(art,title,description,footer);
+      grid.append(card);
+      demoCards.set(id,{card,play});
+    }
+  }
+  const active = status?.sequence?.demo ? status.sequence : null;
+  const pending = status?.demo_pending;
+  const ready = Boolean(status?.devices?.length);
+  byId('demo-stop').disabled = !pending;
+  const message = active ? labels[8] + ' · ' + active.name
+    : pending ? labels[9] : status?.demo_error || (status && !ready ? labels[10] : '');
+  if (byId('demo-status').textContent !== message) byId('demo-status').textContent = message;
+  for (const [id,{card,play}] of demoCards) {
+    const playing = active?.id === id;
+    card.classList.toggle('demo-playing',playing);
+    play.textContent = playing ? labels[8] : labels[7];
+    play.disabled = !ready || id === pending;
+  }
+}
+
 function showPage() {
   const projectPage = /^(#roadmap|#changelog|#release-[\w.-]+)$/.test(location.hash);
   const page = projectPage ? 'project' : isNetworkPage() ? 'network' :
-    {'#showbouwer':'shows','#mijn-huis':'house','#google-home':'google','#instellingen':'settings','#testcontrole':'tests','#hue':'hue','#govee':'govee','#bediening':'control','#twinkly':'control'}[location.hash] || 'home';
+    {'#showbouwer':'shows','#mijn-huis':'house','#google-home':'google','#instellingen':'settings','#demos':'demos','#testcontrole':'tests','#hue':'hue','#govee':'govee','#bediening':'control','#twinkly':'control'}[location.hash] || 'home';
   byId('project-page').hidden = page !== 'project';
-  for (const name of ['control','settings','network','tests','google']) {
+  for (const name of ['control','settings','network','tests','google','demos']) {
     byId(name + '-page').hidden = page !== name;
     byId('nav-' + name).setAttribute('aria-current',page === name ? 'page' : 'false');
   }
@@ -1884,6 +1988,7 @@ function showPage() {
     refreshNetwork();
   }
   if (page === 'tests') renderTestPage();
+  if (page === 'demos') renderDemos();
   if (page === 'control') schedulePreview();
   window.dispatchEvent(new CustomEvent('lighting-page', {detail: page}));
 }
