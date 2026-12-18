@@ -1,3 +1,9 @@
+# 1.0.0-rc.1
+
+- Show one-, seven- and thirty-day growth based on complete app storage samples.
+- Filter collector status and retained changes by source.
+- Validate the release candidate on physical Home Assistant OS before stable promotion.
+
 # 0.2.0-beta.35
 
 - Remove the imported security observations view and its chart.
