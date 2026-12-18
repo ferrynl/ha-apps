@@ -1,3 +1,8 @@
+# 1.0.0-rc.2
+
+- Browse imported WAN totals by date after the HA Bandwidth app is stopped.
+- See which imports are active, along with readable collector statuses and local timestamps.
+
 # 1.0.0-rc.1
 
 - Show one-, seven- and thirty-day growth based on complete app storage samples.
