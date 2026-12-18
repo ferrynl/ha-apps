@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import call, patch
 
 from aiohttp.test_utils import TestClient, TestServer
+from requests import Response
 from requests.exceptions import ConnectionError, HTTPError, Timeout
 
 import app
@@ -56,6 +57,29 @@ class OfflineDeviceTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(status["devices"][0]["offline"])
         self.assertEqual(status["devices"][0]["error"], "offline")
         self.assertNotIn("technical connection details", json.dumps(status))
+
+    async def test_background_mode_poll_recovers_from_a_timeout_or_expired_session(self):
+        response = Response()
+        response.status_code = 401
+        for failure in (Timeout("probe timed out"), HTTPError(response=response)):
+            with self.subTest(failure=type(failure).__name__):
+                with (patch.object(self.device, "api", side_effect=[failure, {"mode": "movie"}]) as reader,
+                      patch.object(self.device, "reconnect") as reconnect,
+                      self.assertNoLogs("twinkly", level="WARNING")):
+                    self.assertTrue(await self.device.run(self.device.read_mode, True, automatic=True))
+                reconnect.assert_called_once_with()
+                self.assertEqual(reader.call_args_list, [call("led/mode"), call("led/mode")])
+                self.assertEqual(self.device.mode, "movie")
+                self.assertFalse(self.device.offline)
+
+    async def test_background_mode_poll_marks_offline_after_both_attempts_fail(self):
+        with (patch.object(self.device, "api", side_effect=Timeout("probe timed out")) as reader,
+              patch.object(self.device, "reconnect"),
+              self.assertLogs("twinkly", level="WARNING") as logged):
+            self.assertFalse(await self.device.run(self.device.read_mode, True, automatic=True))
+        self.assertEqual(reader.call_args_list, [call("led/mode"), call("led/mode")])
+        self.assertEqual(len(logged.output), 1)
+        self.assertTrue(self.device.offline)
 
     async def test_only_a_reply_marks_device_online_again(self):
         def read_mode():

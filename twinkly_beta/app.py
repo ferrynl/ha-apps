@@ -406,8 +406,24 @@ class Device:
             raise ApplicationError(f"{path}: Twinkly code {data.get('code')}", response=response)
         return data
 
-    def read_mode(self):
-        self.mode = self.api("led/mode").get("mode")
+    def reconnect(self):
+        self.client.session.close()
+        self.client = self.connect()
+
+    def read_mode(self, retry_transient=False):
+        try:
+            mode = self.api("led/mode")
+        except (LampConnectionError, Timeout, HTTPError) as exc:
+            if not retry_transient:
+                raise
+            if (isinstance(exc, HTTPError)
+                    and (exc.response is None or exc.response.status_code != 401)):
+                raise
+            self.reconnect()
+            mode = self.api("led/mode")
+            LOG.debug("lamp=%r ip=%s actie=read_mode status=hersteld_na_herpoging (%s)",
+                      self.row["name"], self.row["ip"], type(exc).__name__)
+        self.mode = mode.get("mode")
         self.mode_check = time.monotonic() + 30
         return self.mode
 
@@ -699,8 +715,7 @@ class Device:
                 self.retry = now + delay
                 self.rt_check = 0
                 if isinstance(exc, RequestException) and (status is None or status == 401):
-                    self.client.session.close()
-                    self.client = self.connect()
+                    self.reconnect()
                 warning = (operation, type(exc), status)
                 background_warning = (newly_offline or (not offline and (
                     warning != self.last_warning or now - self.last_warning_at >= 60)))
@@ -1148,7 +1163,7 @@ class Controller:
                         fade_started = None
                 elif now >= device.mode_check:
                     device.mode_check = now + 30
-                    if not await device.run(device.read_mode, automatic=True):
+                    if not await device.run(device.read_mode, True, automatic=True):
                         device.mode = None
                     else:
                         if not device.model_checked:
