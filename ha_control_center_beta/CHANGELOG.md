@@ -1,3 +1,8 @@
+# 1.0.0-rc.3
+
+- Save and chart traffic from direct OpenWrt measurements after stopping HA Bandwidth.
+- Show a dedicated OpenWrt WAN view and keep imported history available separately.
+
 # 1.0.0-rc.2
 
 - Browse imported WAN totals by date after the HA Bandwidth app is stopped.
