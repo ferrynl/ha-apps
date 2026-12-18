@@ -1,3 +1,8 @@
+# 1.0.0-rc.4
+
+- Refresh Performance measurements and live history automatically.
+- Draw the first live measurements and show imported history independently.
+
 # 1.0.0-rc.3
 
 - Save and chart traffic from direct OpenWrt measurements after stopping HA Bandwidth.
