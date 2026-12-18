@@ -11,7 +11,7 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
   await expect(page.locator('#lighting-panel')).toBeVisible();
   await expect(page.getByRole('heading',{name:'Lichtmengtafel'})).toBeVisible();
   expect(await page.locator('.workspace-nav a').evaluateAll(links => links.map(link => link.id))).toEqual([
-   'nav-home','nav-house','nav-control','nav-hue','nav-govee','nav-tests','nav-network','nav-shows','nav-google','nav-settings',
+   'nav-home','nav-house','nav-control','nav-hue','nav-govee','nav-demos','nav-tests','nav-network','nav-shows','nav-google','nav-settings',
   ]);
   await expect(page.getByRole('link',{name:'Twinkly',exact:true}).locator('img')).toHaveAttribute('src','twinkly-nav-logo.svg');
   await expect(page.getByRole('link',{name:'Philips Hue',exact:true}).locator('img')).toHaveAttribute('src','hue-app-icon.webp');
@@ -24,7 +24,7 @@ for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
    images.filter(image => image.complete && image.naturalWidth > 0).length,
   )).toBe(3);
   await expect(page.locator('#tests-page')).toBeHidden();
-  for(const id of ['settings','network','tests','control','house']){
+  for(const id of ['settings','network','tests','demos','control','house']){
    await page.locator('#nav-'+id).click();
    await expect(page.locator('#'+id+'-page')).toBeVisible();
    await expect(page.locator('#nav-'+id)).toHaveAttribute('aria-current','page');
@@ -1216,7 +1216,8 @@ test('2D floor plan saves wall drag and controls the selected room light', async
  await floor.getByRole('button',{name:'Aan',exact:true}).click();
  await expect.poll(() => commands).toEqual([{id:'lamp',action:'power',value:true}]);
  const wall = floor.getByRole('button',{name:'Verplaats Kantoormuur'});
- await wall.scrollIntoViewIfNeeded();
+ await wall.evaluate(element => element.scrollIntoView({block:'center', behavior:'instant'}));
+ await wall.hover();
  const box = await wall.boundingBox();
  const x = box.x + box.width / 2, y = box.y + box.height / 2;
  await page.mouse.move(x,y);
@@ -1637,4 +1638,30 @@ test('all main pages fit a narrow viewport and main spans a wide viewport', asyn
  }
  await page.setViewportSize({width:2400,height:1000});
  await expect.poll(() => page.locator('main').evaluate(main => main.getBoundingClientRect().width)).toBe(2400);
+});
+
+test('demo page starts a room-group show with the chosen level and stops it', async ({page}) => {
+ let active = false;
+ const demo = {name:'Room Encore',seconds:42,nl:'Kamerbrede finale',colors:['#ff447b','#2cdeff']};
+ await page.route('**/status', route => route.fulfill({json:{
+  devices:[{id:'wall',name:'Muur'}], display_groups:{room:{name:'Woonkamer',members:['wall']}},
+  demos:{encore:demo}, demo_pending:active?'encore':null,
+  sequence:active?{id:'encore',name:demo.name,demo:true,step:1,total:1,ends:Date.now()/1000+42}:null,
+ }}));
+ await page.route('**/sequences', async route => {
+  const command = route.request().postDataJSON();
+  if (active) expect(command).toEqual({action:'stop-demo'});
+  else expect(command).toEqual({action:'demo',id:'encore',group:'room',level:45});
+  active = !active;
+  await route.fulfill({json:{ok:true}});
+ });
+ await page.goto('http://127.0.0.1:8765/index.html#demos');
+ await expect(page.locator('#demo-target')).toHaveValue('*');
+ await page.locator('#demo-target').selectOption('room');
+ await page.locator('#demo-level').fill('45');
+ await page.getByRole('button',{name:'Speel af · Room Encore'}).click();
+ await expect(page.locator('#demo-status')).toHaveText('Speelt · Room Encore');
+ await page.getByRole('button',{name:'Stop demo',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Stop demo',exact:true})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'Speel af · Room Encore'})).toBeEnabled();
 });

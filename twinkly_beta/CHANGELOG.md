@@ -1,3 +1,9 @@
+## 2.0.0-beta.80
+
+- Voeg een aparte demopagina toe met vijf snelle Twinkly-patronen en de kamerbrede finale Room Encore van 42 seconden.
+- Speel demo’s af op alle controllers of op een bestaande groep, met een helderheidsregelaar en stopknop.
+- Herhaal een mislukte Twinkly-moduscontrole één keer met een verse lokale sessie bij een time-out, verbindingsfout of HTTP 401.
+
 ## 2.0.0-beta.79
 
 - Werk de 13 Python-pakketten bij die Security Center meldt, waaronder Hue Entertainment, Zeroconf en de TLS-bibliotheken.

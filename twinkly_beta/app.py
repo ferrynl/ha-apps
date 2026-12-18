@@ -28,6 +28,8 @@ from aiohttp import ClientConnectorError, ClientError, ClientSession, ClientTime
 from PIL import Image, ImageDraw
 from xled import HighControlInterface
 
+from modules.demo_shows import DEMOS, demo_frame
+
 HTTP_PORT = int(os.environ.get("TWINKLY_HTTP_PORT", "18489"))
 DDP_PORT = int(os.environ.get("TWINKLY_DDP_PORT", "18490"))
 
@@ -404,8 +406,24 @@ class Device:
             raise ApplicationError(f"{path}: Twinkly code {data.get('code')}", response=response)
         return data
 
-    def read_mode(self):
-        self.mode = self.api("led/mode").get("mode")
+    def reconnect(self):
+        self.client.session.close()
+        self.client = self.connect()
+
+    def read_mode(self, retry_transient=False):
+        try:
+            mode = self.api("led/mode")
+        except (LampConnectionError, Timeout, HTTPError) as exc:
+            if not retry_transient:
+                raise
+            if (isinstance(exc, HTTPError)
+                    and (exc.response is None or exc.response.status_code != 401)):
+                raise
+            self.reconnect()
+            mode = self.api("led/mode")
+            LOG.debug("lamp=%r ip=%s actie=read_mode status=hersteld_na_herpoging (%s)",
+                      self.row["name"], self.row["ip"], type(exc).__name__)
+        self.mode = mode.get("mode")
         self.mode_check = time.monotonic() + 30
         return self.mode
 
@@ -697,8 +715,7 @@ class Device:
                 self.retry = now + delay
                 self.rt_check = 0
                 if isinstance(exc, RequestException) and (status is None or status == 401):
-                    self.client.session.close()
-                    self.client = self.connect()
+                    self.reconnect()
                 warning = (operation, type(exc), status)
                 background_warning = (newly_offline or (not offline and (
                     warning != self.last_warning or now - self.last_warning_at >= 60)))
@@ -746,6 +763,9 @@ class Controller:
         self.sequence_status = None
         self.sequence_devices = {}
         self.sequence_error = None
+        self.demo_started = 0
+        self.demo_pending = None
+        self.demo_error = None
         self.gif_patterns = {}
         self.gif_library_lock = asyncio.Lock()
         self.edit = asyncio.Lock()
@@ -1076,7 +1096,9 @@ class Controller:
         cached = self.group_frames.get(pattern)
         if cached is not None and cached[0] == tick:
             return cached[1]
-        if pattern.startswith(("gif:", "matrix:")):
+        if pattern.startswith("demo:"):
+            frame = demo_frame(pattern[5:], tick / self.fps, PIXELS)
+        elif pattern.startswith(("gif:", "matrix:")):
             timing, frames = self.gif_patterns[pattern]
             frame = frames[bisect.bisect_right(timing, (tick * 1000 // self.fps) % timing[-1])]
         else:
@@ -1105,7 +1127,8 @@ class Controller:
                     frame = self.physical_frame(kind,index,coords,now-start)
                     await device.run(device.send,frame,range(0,len(frame),3),automatic=True)
                 elif pattern:
-                    frame = self.shared_pattern(pattern, int(now * self.fps))
+                    clock = max(0, now - self.demo_started) if pattern.startswith("demo:") else now
+                    frame = self.shared_pattern(pattern, int(clock * self.fps))
                     level = self.sequence_devices.get(key, 100)
                     await device.run(device.send, self.dim_frame(frame, level), self.group_routes.get(key), automatic=True)
                 elif active:
@@ -1140,7 +1163,7 @@ class Controller:
                         fade_started = None
                 elif now >= device.mode_check:
                     device.mode_check = now + 30
-                    if not await device.run(device.read_mode, automatic=True):
+                    if not await device.run(device.read_mode, True, automatic=True):
                         device.mode = None
                     else:
                         if not device.model_checked:
@@ -1196,6 +1219,9 @@ class Controller:
             "display_groups": self.display_groups(),
             "sequence": self.sequence_status,
             "sequence_error": self.sequence_error,
+            "demos": DEMOS,
+            "demo_pending": self.demo_pending,
+            "demo_error": self.demo_error,
             "sequence_data": self.sequence_data,
             "active_music_style": self.active_style,
             "show": self.show,
@@ -1699,7 +1725,9 @@ class Controller:
             value = bytes.fromhex(value[1:])
         if action == "brightness" and (type(value) is not int or not 0 <= value <= 100):
             raise web.HTTPBadRequest()
-        if action == "pattern" and not self.valid_pattern(value):
+        demo = (action == "pattern" and sequence_level is not None and isinstance(value, str)
+                and value.startswith("demo:") and value[5:] in DEMOS)
+        if action == "pattern" and not (demo or self.valid_pattern(value)):
             raise web.HTTPBadRequest()
         if action == "effect":
             if (not isinstance(value, list) or len(value) != 2
@@ -1737,6 +1765,17 @@ class Controller:
                                  len((d.layout or {}).get("points", [])), route[:8] if route else None, route[-8:] if route else None)
                 except ValueError as exc:
                     raise web.HTTPBadRequest(text=str(exc)) from exc
+            if demo:
+                if not keys:
+                    raise web.HTTPBadRequest(text="No Twinkly lamps in this selection")
+                if group is None:
+                    # Spread the room across controllers in registration order.
+                    for index, key in enumerate(keys):
+                        count = self.devices[key].row["leds"]
+                        routes[key] = tuple(3 * ((index * count + led) * PIXELS // (len(keys) * count))
+                                            for led in range(count))
+                self.group_frames.pop(value, None)
+                self.demo_started = time.monotonic()
             if action == "pattern":
                 if value.startswith(("gif:", "matrix:")) and value not in self.gif_patterns:
                     kind, gif_id = value.split(":", 1)
@@ -1788,6 +1827,7 @@ class Controller:
             self.music.difference_update(keys)
             for key in keys:
                 self.patterns.pop(key, None)
+                self.group_routes.pop(key, None)
             await asyncio.gather(*(self.devices[key].run(self.devices[key].command, "stop", None)
                                    for key in keys if key in self.devices))
 
@@ -1802,7 +1842,8 @@ class Controller:
                 }
                 await self.apply_control({**target, **command}, sequence_level=step["level"])
                 self.sequence_status = {"id": key, "name": show["name"], "step": index + 1,
-                                        "total": len(show["steps"]), "ends": time.time() + step["seconds"]}
+                                        "total": len(show["steps"]), "ends": time.time() + step["seconds"],
+                                        "demo": show.get("demo", False)}
                 try:
                     await asyncio.wait_for(self.sequence_stop.wait(), step["seconds"])
                 except TimeoutError:
@@ -1811,9 +1852,12 @@ class Controller:
                     await self.finish_sequence_step()
         except (web.HTTPException, OSError, ValueError) as exc:
             self.sequence_error = exc.text if isinstance(exc, web.HTTPException) else str(exc)
+            if show.get("demo"):
+                self.demo_error = self.sequence_error
             LOG.warning("Show %r: %s", show["name"], self.sequence_error)
         finally:
             self.sequence_status = None
+            self.demo_pending = None
 
     async def sequences(self, request):
         data = await request.json()
@@ -1821,16 +1865,33 @@ class Controller:
         async with self.sequence_lock:
             shows = self.sequence_data["shows"].copy()
             favorites = self.sequence_data["favorites"].copy()
-            if action in ("play", "stop"):
-                if action == "play" and (not isinstance(key, str) or key not in shows):
+            if action == "demo":
+                group, level = data.get("group"), data.get("level")
+                if (not isinstance(key, str) or key not in DEMOS or not isinstance(group, str)
+                        or (group != "*" and group not in self.display_groups())
+                        or type(level) is not int or not 1 <= level <= 100):
+                    raise web.HTTPBadRequest()
+                demo = DEMOS[key]
+                show = {"name": demo["name"], "demo": True, "steps": [
+                    {"group": group, "pattern": "demo:" + key, "seconds": demo["seconds"], "level": level}
+                ]}
+            elif action == "play":
+                show = shows.get(key) if isinstance(key, str) else None
+                if show is None:
                     raise web.HTTPNotFound()
+            if action in ("play", "stop", "demo", "stop-demo"):
+                if action == "stop-demo" and self.demo_pending is None:
+                    return web.json_response({"ok": True})
                 if self.sequence_task and not self.sequence_task.done():
                     self.sequence_stop.set()
                     await self.sequence_task
-                if action == "play":
+                if action in ("play", "demo"):
+                    self.demo_pending = key if action == "demo" else None
+                    if action == "demo":
+                        self.demo_error = None
                     self.sequence_stop.clear()
                     self.sequence_error = None
-                    self.sequence_task = asyncio.create_task(self.play_sequence(key, shows[key]))
+                    self.sequence_task = asyncio.create_task(self.play_sequence(key, show))
                 return web.json_response({"ok": True})
             if action == "favorite":
                 pattern = data.get("pattern")
