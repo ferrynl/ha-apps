@@ -1,3 +1,8 @@
+# 1.0.0-rc.5
+
+- Prioritize current OpenWrt WAN measurements over an old server import.
+- Refresh current-day WAN traffic every minute.
+
 # 1.0.0-rc.4
 
 - Refresh Performance measurements and live history automatically.
