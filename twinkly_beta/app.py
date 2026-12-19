@@ -28,7 +28,7 @@ from aiohttp import ClientConnectorError, ClientError, ClientSession, ClientTime
 from PIL import Image, ImageDraw
 from xled import HighControlInterface
 
-from modules.demo_shows import DEMOS, demo_frame
+from modules.demo_shows import DEMOS, choreography, demo_frame, targets as demo_targets
 
 HTTP_PORT = int(os.environ.get("TWINKLY_HTTP_PORT", "18489"))
 DDP_PORT = int(os.environ.get("TWINKLY_DDP_PORT", "18490"))
@@ -763,7 +763,8 @@ class Controller:
         self.sequence_status = None
         self.sequence_devices = {}
         self.sequence_error = None
-        self.demo_started = 0
+        self.demo_cue = None
+        self.demo_hue = None
         self.demo_pending = None
         self.demo_error = None
         self.gif_patterns = {}
@@ -1096,9 +1097,7 @@ class Controller:
         cached = self.group_frames.get(pattern)
         if cached is not None and cached[0] == tick:
             return cached[1]
-        if pattern.startswith("demo:"):
-            frame = demo_frame(pattern[5:], tick / self.fps, PIXELS)
-        elif pattern.startswith(("gif:", "matrix:")):
+        if pattern.startswith(("gif:", "matrix:")):
             timing, frames = self.gif_patterns[pattern]
             frame = frames[bisect.bisect_right(timing, (tick * 1000 // self.fps) % timing[-1])]
         else:
@@ -1127,8 +1126,12 @@ class Controller:
                     frame = self.physical_frame(kind,index,coords,now-start)
                     await device.run(device.send,frame,range(0,len(frame),3),automatic=True)
                 elif pattern:
-                    clock = max(0, now - self.demo_started) if pattern.startswith("demo:") else now
-                    frame = self.shared_pattern(pattern, int(clock * self.fps))
+                    if pattern.startswith("demo:"):
+                        cue = self.demo_cue
+                        frame = (demo_frame(cue[1], (now - cue[2]) / cue[3], PIXELS, cue[4])
+                                 if cue and key in cue[0] else bytes(PIXELS * 3))
+                    else:
+                        frame = self.shared_pattern(pattern, int(now * self.fps))
                     level = self.sequence_devices.get(key, 100)
                     await device.run(device.send, self.dim_frame(frame, level), self.group_routes.get(key), automatic=True)
                 elif active:
@@ -1725,9 +1728,7 @@ class Controller:
             value = bytes.fromhex(value[1:])
         if action == "brightness" and (type(value) is not int or not 0 <= value <= 100):
             raise web.HTTPBadRequest()
-        demo = (action == "pattern" and sequence_level is not None and isinstance(value, str)
-                and value.startswith("demo:") and value[5:] in DEMOS)
-        if action == "pattern" and not (demo or self.valid_pattern(value)):
+        if action == "pattern" and not self.valid_pattern(value):
             raise web.HTTPBadRequest()
         if action == "effect":
             if (not isinstance(value, list) or len(value) != 2
@@ -1765,17 +1766,6 @@ class Controller:
                                  len((d.layout or {}).get("points", [])), route[:8] if route else None, route[-8:] if route else None)
                 except ValueError as exc:
                     raise web.HTTPBadRequest(text=str(exc)) from exc
-            if demo:
-                if not keys:
-                    raise web.HTTPBadRequest(text="No Twinkly lamps in this selection")
-                if group is None:
-                    # Spread the room across controllers in registration order.
-                    for index, key in enumerate(keys):
-                        count = self.devices[key].row["leds"]
-                        routes[key] = tuple(3 * ((index * count + led) * PIXELS // (len(keys) * count))
-                                            for led in range(count))
-                self.group_frames.pop(value, None)
-                self.demo_started = time.monotonic()
             if action == "pattern":
                 if value.startswith(("gif:", "matrix:")) and value not in self.gif_patterns:
                     kind, gif_id = value.split(":", 1)
@@ -1831,6 +1821,128 @@ class Controller:
             await asyncio.gather(*(self.devices[key].run(self.devices[key].command, "stop", None)
                                    for key in keys if key in self.devices))
 
+    async def room_demo_targets(self):
+        lights = {}
+        if self.demo_hue is not None:
+            load_lights, _ = self.demo_hue
+            lights, _ = await load_lights(("hue",))
+        return demo_targets(self, lights)
+
+    async def demo_inventory(self, _request):
+        targets = await self.room_demo_targets()
+        return web.json_response({"targets": [
+            {"id": key, **{field: target[field] for field in ("name", "kind", "available", "default")}}
+            for key, target in targets.items()
+        ]})
+
+    def demo_tree_mapping(self, device):
+        try:
+            points = self.mapped_points(device, device.row["leds"])
+            heights = [points[index][1] for index in range(device.row["leds"])]
+            lo, hi = min(heights), max(heights)
+            if hi > lo:
+                return tuple(3 * round((1 - (y - lo) / (hi - lo)) * (PIXELS - 1)) for y in heights)
+        except ValueError:
+            pass
+        return device.mapping
+
+    async def play_room_demo(self, key, selected, level):
+        demo = DEMOS[key]
+        black = bytes(PIXELS * 3)
+        color = tuple(bytes.fromhex(demo["color"][1:]))
+        spot_keys = [target for target, item in selected.items() if item["kind"] == "spot"]
+        trees = {member for item in selected.values() for member in item.get("members", ())}
+        shadows = {}
+        changed = set()
+        armed = False
+        hue = self.demo_hue[1] if spot_keys else None
+
+        async def darken(members):
+            devices = [self.devices[member] for member in members if member in self.sequence_devices]
+            results = await asyncio.gather(*(device.run(device.send, black) for device in devices))
+            if not all(results):
+                raise ValueError("Een Twinkly-boom reageert niet tijdens de demo.")
+
+        try:
+            if spot_keys:
+                snapshots = await asyncio.gather(*(hue(spot, "snapshot") for spot in spot_keys))
+                shadows.update(zip(spot_keys, snapshots))
+                for spot in spot_keys:
+                    if self.sequence_stop.is_set():
+                        return
+                    changed.add(spot)
+                    await hue(spot, "off")
+            async with self.edit:
+                if self.sequence_stop.is_set():
+                    return
+                if any(member not in self.devices for member in trees):
+                    raise ValueError("Een geselecteerde Twinkly-boom is verwijderd.")
+                for member in trees:
+                    self.physical_tests.pop(member, None)
+                    self.group_routes[member] = self.demo_tree_mapping(self.devices[member])
+                    self.patterns[member] = "demo:" + key
+                self.music.difference_update(trees)
+                self.mark_sequence_devices(trees, level)
+                armed = bool(trees)
+                await darken(trees)
+            deadline = time.monotonic() + demo["seconds"]
+            self.sequence_status = {"id": key, "name": demo["name"], "step": 1, "total": 1,
+                                    "ends": time.time() + demo["seconds"], "demo": True}
+            cue_index = 0
+            elapsed = 0
+            while not self.sequence_stop.is_set() and elapsed < demo["seconds"]:
+                if key == "encore":
+                    style = "relay" if elapsed < 13 else "bounce" if elapsed < 28 else "answer"
+                else:
+                    style = key
+                order = choreography(selected, style)
+                if key == "encore" and style == "answer":
+                    order.reverse()
+                target = order[cue_index % len(order)]
+                item = selected[target]
+                beat = DEMOS[style]["beat"]
+                if self.sequence_status is not None:
+                    self.sequence_status["target"] = item["name"]
+                if item["kind"] == "spot":
+                    await hue(target, "on", (color, level))
+                else:
+                    members = set(item["members"]).intersection(self.sequence_devices)
+                    self.demo_cue = (members, style, time.monotonic(), beat, color)
+                try:
+                    remaining = min(beat, deadline - time.monotonic())
+                    if remaining > 0:
+                        await asyncio.wait_for(self.sequence_stop.wait(), remaining)
+                except TimeoutError:
+                    pass
+                finally:
+                    self.demo_cue = None
+                    if item["kind"] == "spot":
+                        await hue(target, "off")
+                    else:
+                        await darken(item["members"])
+                cue_index += 1
+                elapsed = demo["seconds"] - (deadline - time.monotonic())
+        except (web.HTTPException, OSError, ValueError, RuntimeError, ClientError, KeyError) as exc:
+            self.demo_error = str(exc) if not isinstance(exc, web.HTTPException) else exc.text
+            LOG.warning("Room demo %r stopped: %s", demo["name"], self.demo_error)
+        finally:
+            self.demo_cue = None
+            try:
+                if armed:
+                    await self.finish_sequence_step()
+            finally:
+                self.sequence_status = None
+                await self.restore_demo_spots(hue, changed, shadows, demo)
+                self.demo_pending = None
+
+    async def restore_demo_spots(self, hue, changed, shadows, demo):
+        if changed:
+            outcomes = await asyncio.gather(*(hue(spot, "restore", shadows[spot]) for spot in changed),
+                                            return_exceptions=True)
+            if any(isinstance(outcome, BaseException) for outcome in outcomes):
+                self.demo_error = "Niet alle Hue-spots konden worden hersteld."
+                LOG.warning("Room demo %r: some Hue settings could not be restored", demo["name"])
+
     async def play_sequence(self, key, show):
         try:
             for index, step in enumerate(show["steps"]):
@@ -1866,15 +1978,16 @@ class Controller:
             shows = self.sequence_data["shows"].copy()
             favorites = self.sequence_data["favorites"].copy()
             if action == "demo":
-                group, level = data.get("group"), data.get("level")
-                if (not isinstance(key, str) or key not in DEMOS or not isinstance(group, str)
-                        or (group != "*" and group not in self.display_groups())
-                        or type(level) is not int or not 1 <= level <= 100):
+                selection, level = data.get("targets"), data.get("level")
+                if (not isinstance(key, str) or key not in DEMOS or not isinstance(selection, list)
+                        or not 1 <= len(selection) <= 64
+                        or any(not isinstance(target, str) for target in selection)
+                        or len(set(selection)) != len(selection) or type(level) is not int or not 1 <= level <= 100):
                     raise web.HTTPBadRequest()
-                demo = DEMOS[key]
-                show = {"name": demo["name"], "demo": True, "steps": [
-                    {"group": group, "pattern": "demo:" + key, "seconds": demo["seconds"], "level": level}
-                ]}
+                available = await self.room_demo_targets()
+                if any(target not in available or not available[target]["available"] for target in selection):
+                    raise web.HTTPConflict(text="Een geselecteerde lamp is niet bereikbaar. Vernieuw de demopagina.")
+                selected = {target: available[target] for target in selection}
             elif action == "play":
                 show = shows.get(key) if isinstance(key, str) else None
                 if show is None:
@@ -1891,7 +2004,9 @@ class Controller:
                         self.demo_error = None
                     self.sequence_stop.clear()
                     self.sequence_error = None
-                    self.sequence_task = asyncio.create_task(self.play_sequence(key, show))
+                    playback = (self.play_room_demo(key, selected, level) if action == "demo"
+                                else self.play_sequence(key, show))
+                    self.sequence_task = asyncio.create_task(playback)
                 return web.json_response({"ok": True})
             if action == "favorite":
                 pattern = data.get("pattern")
@@ -2492,6 +2607,7 @@ class Controller:
         app.router.add_post("/remove-device", self.remove_device)
         app.router.add_post("/control", self.control)
         app.router.add_post("/sequences", self.sequences)
+        app.router.add_get("/demo-targets", self.demo_inventory)
         app.router.add_post("/groups", self.save_group)
         app.router.add_post("/show", self.save_show)
         app.router.add_get("/product-photo/{key}", self.product_photo)

@@ -7,7 +7,7 @@ import re
 from aiohttp import web, ClientError
 
 from .provider_store import ProviderStore
-from .hue import Hue
+from .hue import Hue, xy_color
 from .hue_entertainment import EntertainmentError, HueEntertainment
 from .hue_pairing import fingerprint, pair, inspect_certificate
 from .govee import Govee
@@ -348,6 +348,35 @@ def install(app, store=None, controller=None, govee_key=None):
             return state, None, set()
 
         lighting = Lighting(controller, store, unified_inventory, send)
+        async def demo_hue(key, operation, value=None):
+            _, identifier, light_id = json.loads(key)
+            async with mutation_lock:
+                if entertainment.active_bridge == identifier:
+                    raise RuntimeError("Hue Entertainment is actief op deze bridge.")
+                if operation != "restore" and lighting.lamp_test and lighting.lamp_test.target == key:
+                    raise RuntimeError("Er draait een lamptest op een geselecteerde Hue-spot.")
+                client = adapter("hue", identifier, store.load()["hue"][identifier])
+                path = "light/" + light_id
+                if operation == "snapshot":
+                    resources = await client.request("GET", path)
+                    if not resources or resources[0].get("id") != light_id:
+                        raise web.HTTPNotFound()
+                    light = resources[0]
+                    _, state = hue_test_plan(light, "rgb")
+                    _, dim = hue_test_plan(light, "brightness")
+                    state["dimming"] = dim["dimming"]
+                    return state
+                if operation == "on":
+                    color, level = value
+                    body = {"on": {"on": True}, "dimming": {"brightness": level},
+                            "color": {"xy": xy_color(color)}}
+                elif operation == "off":
+                    body = {"on": {"on": False}}
+                else:
+                    body = value
+                await client.request("PUT", path, {**body, "dynamics": {"duration": 0}})
+
+        controller.demo_hue = (lighting.lights, demo_hue)
         lighting.music.entertainment = entertainment
         lighting.music.start_hue = start_hue_music
         lighting.install(app.router)

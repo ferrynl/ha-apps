@@ -1,105 +1,89 @@
-"""Timed colour shows for the shared Twinkly realtime frame."""
+"""Single-colour room choreography for Twinkly trees and individual Hue spots."""
 
-import colorsys
 import math
+import re
 
 
 DEMOS = {
-    "prism": {
-        "name": "Prism Rush", "seconds": 18,
-        "nl": "Regenboogbanden razen over de leds en keren steeds sneller om.",
-        "en": "Rainbow bands race across the LEDs, reversing and picking up speed.",
-        "es": "Bandas arcoíris recorren los LED, cambian de dirección y aceleran.",
-        "de": "Regenbogenbänder rasen über die LEDs, wechseln die Richtung und werden immer schneller.",
-        "colors": ["#ff396e", "#ffba3f", "#62fbae", "#43bcff", "#943fff"],
+    "relay": {
+        "name": "Gouden estafette", "seconds": 20, "color": "#ffae42", "beat": .82,
+        "nl": "Een gouden veeg trekt door één boom en springt dan naar de volgende lamp.",
+        "en": "A golden sweep climbs one tree before jumping to the next light.",
     },
-    "comets": {
-        "name": "Neon Comets", "seconds": 20,
-        "nl": "Cyaan en magenta kometen kruisen elkaar met lange lichtsporen.",
-        "en": "Cyan and magenta comets cross paths with long luminous trails.",
-        "es": "Cometas cian y magenta se cruzan dejando largas estelas de luz.",
-        "de": "Cyan- und magentafarbene Kometen kreuzen sich mit langen Lichtspuren.",
-        "colors": ["#263683", "#22eaff", "#554aff", "#f832cd", "#fbaef0"],
+    "bounce": {
+        "name": "IJsblauwe ricochet", "seconds": 22, "color": "#45bdeb", "beat": .68,
+        "nl": "Een smalle lichtband kaatst door de bomen. De spots tikken één voor één mee.",
+        "en": "A narrow band bounces through the trees, with the spots ticking along one by one.",
     },
-    "turbo": {
-        "name": "Turbo Skyline", "seconds": 18,
-        "nl": "Snelle kleurblokken schuiven langs elkaar als een neonstad.",
-        "en": "Fast blocks of colour slide past one another like a neon skyline.",
-        "es": "Bloques de color se deslizan como los letreros de una ciudad de neón.",
-        "de": "Schnelle Farbblöcke gleiten aneinander vorbei wie Lichter in einer Neonstadt.",
-        "colors": ["#ff4a45", "#ff9926", "#f33391", "#964afb", "#397aff"],
-    },
-    "rings": {
-        "name": "Electric Rings", "seconds": 22,
-        "nl": "Golven schieten vanuit het midden naar buiten en kaatsen terug.",
-        "en": "Waves shoot out from the centre and bounce back.",
-        "es": "Las ondas salen disparadas desde el centro y rebotan hacia dentro.",
-        "de": "Wellen schießen von der Mitte nach außen und prallen zurück.",
-        "colors": ["#332c98", "#30a8ff", "#92ffd8", "#f6d85b", "#5a36dc"],
-    },
-    "sparks": {
-        "name": "Ruby Sparks", "seconds": 20,
-        "nl": "Gouden vonken waaieren uit over een bewegende robijnrode gloed.",
-        "en": "Golden sparks fan out over a moving ruby glow.",
-        "es": "Chispas doradas se abren sobre un resplandor rojo rubí en movimiento.",
-        "de": "Goldene Funken fächern sich über einem rubinroten Leuchten auf.",
-        "colors": ["#8b184d", "#e83a42", "#ff7031", "#ffbb40", "#ffe4a3"],
+    "answer": {
+        "name": "Robijn echo", "seconds": 24, "color": "#ff4265", "beat": 1.12,
+        "nl": "Elke boom geeft twee rode pulsen. Eén spot antwoordt, dan is de volgende aan de beurt.",
+        "en": "Each tree pulses red twice. A single spot answers before the next turn.",
     },
     "encore": {
-        "name": "Room Encore", "seconds": 42,
-        "nl": "De grote finale. Van jagende regenbogen naar kometen, kleurblokken, golven en gouden vonken.",
-        "en": "The grand finale. Racing rainbows, comets, colour blocks, waves and golden sparks.",
-        "es": "El gran final reúne arcoíris, cometas, bloques de color, ondas y chispas doradas.",
-        "de": "Das große Finale verbindet rasende Regenbögen, Kometen, Farbblöcke, Wellen und goldene Funken.",
-        "colors": ["#ff447b", "#8d4bff", "#2cdeff", "#ffe25a", "#ff6d36"],
+        "name": "Kamerfinale", "seconds": 42, "color": "#b789ff", "beat": .9,
+        "nl": "Van een langzame veeg naar korte sprongen en een omgekeerde estafette. Steeds één boom of spot.",
+        "en": "A slow sweep builds into short jumps and a reverse relay, one tree or spot at a time.",
     },
 }
-FINALE = ("prism", "comets", "turbo", "rings", "sparks")
 
 
-def wave(cycles):
-    return (1 + math.cos(math.tau * cycles)) / 2
+def targets(controller, lights):
+    items = {}
+    claimed = set()
+    for key, group in controller.display_groups().items():
+        if not re.search(r"boom|tree", group["name"], re.I):
+            continue
+        members = tuple(member for member in group["members"]
+                        if member in controller.devices and member not in claimed)
+        if members:
+            claimed.update(members)
+            items["group:" + key] = {"name": group["name"], "kind": "tree", "members": members,
+                                     "available": all(not controller.devices[m].offline for m in members),
+                                     "default": True}
+    for key, device in controller.devices.items():
+        if key in claimed:
+            continue
+        name = device.row["name"]
+        items["twinkly:" + key] = {"name": name, "kind": "tree", "members": (key,),
+                                  "available": not device.offline,
+                                  "default": bool(re.search(r"boom|tree", name, re.I))}
+    spots = {key: light for key, light in lights.items() if light["provider"] == "hue"
+             and light["capabilities"].get("rgb") and light["capabilities"].get("power")
+             and light["capabilities"].get("brightness")}
+    living = any(light["status"] == "online" and "spot" in light["name"].casefold()
+                 and re.search(r"zithoek|woonkamer|living|tv", light["name"], re.I)
+                 for light in spots.values())
+    for key, light in sorted(spots.items(), key=lambda entry: entry[1]["name"].casefold()):
+        name = light["name"]
+        spotlight = "spot" in name.casefold()
+        items[key] = {"name": name, "kind": "spot", "available": light["status"] == "online",
+                      "default": spotlight and (not living or bool(re.search(r"zithoek|woonkamer|living|tv", name, re.I)))}
+    return items
 
 
-def sample(style, x, t):
-    if style == "prism":
-        travel = 0.9 * math.sin(t * (2.1 + 0.06 * t))
-        return colorsys.hsv_to_rgb((1.7 * x - travel + t * 0.28) % 1, .9, .52 + .48 * wave(4 * x - travel * 2))
-    if style == "comets":
-        front = (x - 1.15 * t) % .5
-        back = (-x - 1.33 * t + .22) % .5
-        cyan, pink = math.exp(-17 * front), math.exp(-17 * back)
-        return (.09 + .87 * pink, .04 + .86 * cyan, .24 + .74 * max(cyan, pink))
-    if style == "turbo":
-        tile = 9 * x - t * 7
-        slot = math.floor(tile)
-        return colorsys.hsv_to_rgb((slot * .23 + t * .46) % 1, .86, .43 + .55 * wave(tile))
-    if style == "rings":
-        radius = abs(x - .5) * 2
-        rings = 3.2 * radius - 2.8 * math.sin(t * 1.95)
-        return colorsys.hsv_to_rgb((.58 + .17 * math.sin(rings * .8 + t * 2)) % 1, .82, .33 + .67 * wave(rings) ** 3)
-    trail = wave(x * 13 - t * 3.3) ** 10 * wave(x * 7 + t * 2.5) ** 2
-    glow = wave(x * 2 - t * 1.6)
-    return (min(1, .32 + .39 * glow + trail), .055 + .12 * glow + .75 * trail, .095 + .48 * trail)
+def choreography(selected, style):
+    trees = [key for key, target in selected.items() if target["kind"] == "tree"]
+    spots = [key for key, target in selected.items() if target["kind"] == "spot"]
+    order = [key for i in range(max(len(trees), len(spots)))
+             for lane in (trees, spots) for key in lane[i:i+1]]
+    if style == "bounce" and len(order) > 2:
+        order += order[-2:0:-1]
+    return order
 
 
-def demo_frame(style, elapsed, pixels):
-    duration = DEMOS[style]["seconds"]
-    gain = min(1, .35 + elapsed * 1.3, .25 + max(0, duration - elapsed) * .75)
-    next_style, mix = None, 0
-    if style == "encore":
-        segment = duration / len(FINALE)
-        index = min(int(elapsed / segment), len(FINALE) - 1)
-        progress = elapsed - index * segment
-        style = FINALE[index]
-        if index + 1 < len(FINALE) and progress > segment - .9:
-            next_style = FINALE[index + 1]
-            mix = (progress - segment + .9) / .9
+def demo_frame(style, progress, pixels, color):
+    progress = max(0, min(1, progress))
+    envelope = min(1, progress * 12, (1 - progress) * 9)
     frame = bytearray()
     for pixel in range(pixels):
         x = pixel / max(1, pixels - 1)
-        rgb = sample(style, x, elapsed)
-        if next_style:
-            rgb = tuple(a + (b - a) * mix for a, b in zip(rgb, sample(next_style, x, elapsed)))
-        frame.extend(round(255 * gain * channel) for channel in rgb)
+        if style == "answer":
+            level = .15 + .85 * math.sin(2 * math.pi * progress) ** 2
+        else:
+            head = 2 * progress if style == "bounce" else progress
+            head = 2 - head if head > 1 else head
+            width = .20 if style == "bounce" else .28
+            level = max(0.0, 1 - abs(x - head) / width) ** 1.5
+        frame.extend(round(channel * level * envelope) for channel in color)
     return bytes(frame)

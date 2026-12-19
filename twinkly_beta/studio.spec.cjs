@@ -1640,28 +1640,32 @@ test('all main pages fit a narrow viewport and main spans a wide viewport', asyn
  await expect.poll(() => page.locator('main').evaluate(main => main.getBoundingClientRect().width)).toBe(2400);
 });
 
-test('demo page starts a room-group show with the chosen level and stops it', async ({page}) => {
+test('demo page selects a tree and individual spot and stops the show', async ({page}) => {
  let active = false;
- const demo = {name:'Room Encore',seconds:42,nl:'Kamerbrede finale',colors:['#ff447b','#2cdeff']};
+ const demo = {name:'Kamerfinale',seconds:42,nl:'Kamerbrede finale',color:'#b789ff'};
+ await page.route('**/demo-targets', route => route.fulfill({json:{targets:[
+  {id:'twinkly:tree',name:'Grote boom',kind:'tree',available:true,default:true},
+  {id:'hue-spot',name:'Spot 1',kind:'spot',available:true,default:false},
+ ]}}));
  await page.route('**/status', route => route.fulfill({json:{
-  devices:[{id:'wall',name:'Muur'}], display_groups:{room:{name:'Woonkamer',members:['wall']}},
-  demos:{encore:demo}, demo_pending:active?'encore':null,
-  sequence:active?{id:'encore',name:demo.name,demo:true,step:1,total:1,ends:Date.now()/1000+42}:null,
+  devices:[], demos:{encore:demo}, demo_pending:active?'encore':null,
+  sequence:active?{id:'encore',name:demo.name,target:'Grote boom',demo:true,step:1,total:1,ends:Date.now()/1000+42}:null,
  }}));
  await page.route('**/sequences', async route => {
   const command = route.request().postDataJSON();
   if (active) expect(command).toEqual({action:'stop-demo'});
-  else expect(command).toEqual({action:'demo',id:'encore',group:'room',level:45});
+  else expect(command).toEqual({action:'demo',id:'encore',targets:['twinkly:tree','hue-spot'],level:45});
   active = !active;
   await route.fulfill({json:{ok:true}});
  });
  await page.goto('http://127.0.0.1:8765/index.html#demos');
- await expect(page.locator('#demo-target')).toHaveValue('*');
- await page.locator('#demo-target').selectOption('room');
+ await page.getByText('Bomen en spots',{exact:true}).click();
+ await expect(page.getByRole('checkbox',{name:'Grote boom'})).toBeChecked();
+ await page.getByRole('checkbox',{name:'Spot 1'}).check();
  await page.locator('#demo-level').fill('45');
- await page.getByRole('button',{name:'Speel af · Room Encore'}).click();
- await expect(page.locator('#demo-status')).toHaveText('Speelt · Room Encore');
+ await page.getByRole('button',{name:'Speel af · Kamerfinale'}).click();
+ await expect(page.locator('#demo-status')).toHaveText('Speelt · Kamerfinale · Grote boom');
  await page.getByRole('button',{name:'Stop demo',exact:true}).click();
  await expect(page.getByRole('button',{name:'Stop demo',exact:true})).toBeDisabled();
- await expect(page.getByRole('button',{name:'Speel af · Room Encore'})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Speel af · Kamerfinale'})).toBeEnabled();
 });
