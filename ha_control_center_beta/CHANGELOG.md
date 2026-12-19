@@ -1,3 +1,8 @@
+# 1.0.0-rc.6
+
+- Show imported server traffic when switching from today's automatic WAN view to a longer period.
+- Add a direct switch from OpenWrt WAN to imported traffic.
+
 # 1.0.0-rc.5
 
 - Prioritize current OpenWrt WAN measurements over an old server import.
