@@ -356,6 +356,9 @@ class Device:
         self.last_brightness = None
         self.mode = None
         self.mode_check = 0.0
+        self.mode_interval = 75 + sum(row['id'].encode()) % 21
+        self.mode_misses = 0
+        self.native_probe_at = 0.0
         self.effects = []
         self.effects_until = 0.0
         self.layout = None
@@ -385,7 +388,7 @@ class Device:
     def connect(self):
         client = HighControlInterface(self.row["ip"])
         client.session.trust_env = False
-        client.session.request = functools.partial(client.session.request, timeout=(1, 2))
+        client.session.request = functools.partial(client.session.request, timeout=(2, 3))
         return client
 
     def api(self, path, payload=None):
@@ -413,24 +416,23 @@ class Device:
     def read_mode(self, retry_transient=False):
         try:
             mode = self.api("led/mode")
-        except (LampConnectionError, Timeout, HTTPError) as exc:
+        except (LampConnectionError, Timeout) as exc:
             if not retry_transient:
-                raise
-            if (isinstance(exc, HTTPError)
-                    and (exc.response is None or exc.response.status_code != 401)):
                 raise
             self.reconnect()
             mode = self.api("led/mode")
             LOG.debug("lamp=%r ip=%s actie=read_mode status=hersteld_na_herpoging (%s)",
                       self.row["name"], self.row["ip"], type(exc).__name__)
         self.mode = mode.get("mode")
-        self.mode_check = time.monotonic() + 30
+        self.mode_misses = 0
+        self.mode_check = time.monotonic() + self.mode_interval
         return self.mode
 
     def set_mode(self, mode):
         self.api("led/mode", {"mode": mode})
         self.mode = mode
-        self.mode_check = time.monotonic() + 30
+        self.mode_misses = 0
+        self.mode_check = time.monotonic() + self.mode_interval
 
     def color(self, rgb):
         hue, saturation, value = colorsys.rgb_to_hsv(*(channel / 255 for channel in rgb))
@@ -663,7 +665,7 @@ class Device:
                 self.restore = mode if mode != "rt" else "off"
             if mode != "rt":
                 self.set_mode("rt")
-            self.rt_check = now + 2
+            self.rt_check = now + 8
         # RGBW controllers use white first on the realtime wire.
         white = b"\0" if self.row["profile"] == "RGBW" else b""
         payload = b"".join(white + frame[i:i + 3] for i in (self.mapping if mapping is None else mapping))
@@ -691,6 +693,19 @@ class Device:
                 if operation == "command" and args:
                     operation = str(args[0])
                 status = exc.response.status_code if isinstance(exc, HTTPError) and exc.response is not None else None
+                if automatic and method == self.read_mode:
+                    if status == 401:
+                        # XLED already refreshes the token. Leave manual controls available.
+                        self.mode_check = now + 300
+                        self.mode = None
+                    elif isinstance(exc, (LampConnectionError, Timeout)):
+                        self.mode_misses += 1
+                        if self.mode_misses == 1 and self.mode is not None and not self.offline:
+                            self.mode_check = now + 10
+                            self.reconnect()
+                            LOG.debug("lamp=%r: idle mode check failed, retrying in 10 seconds", self.row["name"])
+                            return False
+                        self.mode_check = now + 30
                 if status == 401:
                     message = "HTTP 401: lamp weigerde het vernieuwde toegangstoken"
                 elif isinstance(exc, Timeout):
@@ -712,7 +727,7 @@ class Device:
                 self.error = "offline" if self.offline else "device_error"
                 self.failures += 1
                 delay = min(60, 5 * 2 ** min(self.failures - 1, 4))
-                self.retry = now + delay
+                self.retry = now + (max(30, delay) if status == 401 else delay)
                 self.rt_check = 0
                 if isinstance(exc, RequestException) and (status is None or status == 401):
                     self.reconnect()
@@ -1166,13 +1181,12 @@ class Controller:
                         last_output = None
                         fade_started = None
                 elif now >= device.mode_check:
-                    device.mode_check = now + 30
-                    if not await device.run(device.read_mode, True, automatic=True):
-                        device.mode = None
-                    else:
+                    device.mode_check = now + device.mode_interval
+                    if await device.run(device.read_mode, True, automatic=True):
                         if not device.model_checked:
                             await device.run(device.read_product_code, automatic=True)
-                        if now >= device.native_group_until:
+                        if now >= max(device.native_probe_at, device.native_group_until):
+                            device.native_probe_at = now + 240 + device.mode_interval
                             await device.run(device.load_native_group, automatic=True)
             await asyncio.sleep(1 / self.fps if pattern or active or fading else 0.2)
 

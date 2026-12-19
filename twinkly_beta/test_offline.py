@@ -58,19 +58,41 @@ class OfflineDeviceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status["devices"][0]["error"], "offline")
         self.assertNotIn("technical connection details", json.dumps(status))
 
-    async def test_background_mode_poll_recovers_from_a_timeout_or_expired_session(self):
+    async def test_background_mode_poll_recovers_from_a_timeout(self):
+        with (patch.object(self.device, "api", side_effect=[Timeout("probe timed out"), {"mode": "movie"}]) as reader,
+              patch.object(self.device, "reconnect") as reconnect,
+              self.assertNoLogs("twinkly", level="WARNING")):
+            self.assertTrue(await self.device.run(self.device.read_mode, True, automatic=True))
+        reconnect.assert_called_once_with()
+        self.assertEqual(reader.call_args_list, [call("led/mode"), call("led/mode")])
+        self.assertEqual(self.device.mode, "movie")
+        self.assertFalse(self.device.offline)
+
+    async def test_idle_401_defers_polling_without_retrying_xled_authentication(self):
         response = Response()
         response.status_code = 401
-        for failure in (Timeout("probe timed out"), HTTPError(response=response)):
-            with self.subTest(failure=type(failure).__name__):
-                with (patch.object(self.device, "api", side_effect=[failure, {"mode": "movie"}]) as reader,
-                      patch.object(self.device, "reconnect") as reconnect,
-                      self.assertNoLogs("twinkly", level="WARNING")):
-                    self.assertTrue(await self.device.run(self.device.read_mode, True, automatic=True))
-                reconnect.assert_called_once_with()
-                self.assertEqual(reader.call_args_list, [call("led/mode"), call("led/mode")])
-                self.assertEqual(self.device.mode, "movie")
-                self.assertFalse(self.device.offline)
+        before = app.time.monotonic()
+        with (patch.object(self.device, "api", side_effect=HTTPError(response=response)) as reader,
+              patch.object(self.device, "reconnect"),
+              self.assertLogs("twinkly", level="WARNING")):
+            self.assertFalse(await self.device.run(self.device.read_mode, True, automatic=True))
+        reader.assert_called_once_with("led/mode")
+        self.assertGreaterEqual(self.device.mode_check, before + 300)
+        self.assertEqual(self.device.error, "device_error")
+        self.assertFalse(self.device.offline)
+
+    async def test_idle_timeout_keeps_a_known_mode_until_the_next_poll_fails(self):
+        self.device.mode = "movie"
+        with (patch.object(self.device, "api", side_effect=Timeout("probe timed out")),
+              patch.object(self.device, "reconnect")):
+            with self.assertNoLogs("twinkly", level="WARNING"):
+                self.assertFalse(await self.device.run(self.device.read_mode, True, automatic=True))
+            self.assertEqual(self.device.mode, "movie")
+            self.assertFalse(self.device.offline)
+            with self.assertLogs("twinkly", level="WARNING"):
+                self.assertFalse(await self.device.run(self.device.read_mode, True, automatic=True))
+        self.assertIsNone(self.device.mode)
+        self.assertTrue(self.device.offline)
 
     async def test_background_mode_poll_marks_offline_after_both_attempts_fail(self):
         with (patch.object(self.device, "api", side_effect=Timeout("probe timed out")) as reader,
