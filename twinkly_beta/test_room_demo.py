@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from app import Controller
 
-from modules.demo_shows import DEMOS, choreography, demo_frame, targets
+from modules.demo_shows import DEMOS, MusicResponse, choreography, demo_frame, targets
 
 
 class RoomDemoTest(unittest.TestCase):
@@ -47,6 +47,22 @@ class RoomDemoTest(unittest.TestCase):
             self.assertFalse(any(middle[2::3]))
             self.assertTrue(all(abs(r - 2 * g) <= 1 for r, g in zip(middle[::3], middle[1::3])))
 
+    def test_trees_have_distinct_motion_in_the_same_color(self):
+        frames = {demo_frame("relay", .36, 120, (120, 40, 0), variant) for variant in range(6)}
+        self.assertEqual(len(frames), 6)
+        self.assertTrue(all(not any(frame[2::3]) for frame in frames))
+        self.assertTrue(all(demo["beat"] >= 4 and demo["seconds"] >= 120 for demo in DEMOS.values()))
+
+    def test_ledfx_energy_marks_peaks_and_drops_stale_data(self):
+        response = MusicResponse()
+        response.update(bytes([18, 12, 4]) * 120, 10.0, 10.0)
+        low = response.gain
+        response.update(bytes([180, 90, 14]) * 120, 10.4, 10.4)
+        self.assertEqual(response.peak_at, 10.4)
+        self.assertGreater(response.gain, low)
+        response.update(bytes([180, 90, 14]) * 120, 10.4, 12.0)
+        self.assertEqual(response.energy, 0)
+
 
 class RoomPlaybackTest(unittest.IsolatedAsyncioTestCase):
     async def test_twinkly_relay_blacks_out_trees_and_restores_hue(self):
@@ -83,7 +99,7 @@ class RoomPlaybackTest(unittest.IsolatedAsyncioTestCase):
                 return {"on": {"on": True}}
             if operation == "on":
                 self.assertIsNone(controller.demo_cue)
-                self.assertEqual(value, ((255, 174, 66), 40))
+                self.assertEqual(value, ((255, 174, 66), 30))
                 controller.sequence_stop.set()
 
         controller.devices = {"tree": Tree()}

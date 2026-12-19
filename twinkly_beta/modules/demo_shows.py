@@ -6,24 +6,24 @@ import re
 
 DEMOS = {
     "relay": {
-        "name": "Gouden estafette", "seconds": 20, "color": "#ffae42", "beat": .82,
-        "nl": "Een gouden veeg trekt door één boom en springt dan naar de volgende lamp.",
-        "en": "A golden sweep climbs one tree before jumping to the next light.",
+        "name": "Gouden estafette", "seconds": 120, "color": "#ffae42", "beat": 5.2,
+        "nl": "Een gouden estafette met stijgende lichtbanen, neerwaartse veegbewegingen en vonken per boom.",
+        "en": "A golden relay with rising bands, downward sweeps and sparks that vary by tree.",
     },
     "bounce": {
-        "name": "IJsblauwe ricochet", "seconds": 22, "color": "#45bdeb", "beat": .68,
-        "nl": "Een smalle lichtband kaatst door de bomen. De spots tikken één voor één mee.",
+        "name": "IJsblauwe ricochet", "seconds": 150, "color": "#45bdeb", "beat": 4.3,
+        "nl": "Lichtbanden kaatsen op verschillende hoogtes door de bomen. De spots tikken één voor één mee.",
         "en": "A narrow band bounces through the trees, with the spots ticking along one by one.",
     },
     "answer": {
-        "name": "Robijn echo", "seconds": 24, "color": "#ff4265", "beat": 1.12,
-        "nl": "Elke boom geeft twee rode pulsen. Eén spot antwoordt, dan is de volgende aan de beurt.",
-        "en": "Each tree pulses red twice. A single spot answers before the next turn.",
+        "name": "Robijn echo", "seconds": 180, "color": "#ff4265", "beat": 6.4,
+        "nl": "Elke boom krijgt een andere robijnrode echo. De spots antwoorden met korte of dubbele tikken.",
+        "en": "Each tree has a different ruby echo. The spots answer with short or double ticks.",
     },
     "encore": {
-        "name": "Kamerfinale", "seconds": 42, "color": "#b789ff", "beat": .9,
-        "nl": "Van een langzame veeg naar korte sprongen en een omgekeerde estafette. Steeds één boom of spot.",
-        "en": "A slow sweep builds into short jumps and a reverse relay, one tree or spot at a time.",
+        "name": "Kamerfinale", "seconds": 240, "color": "#b789ff", "beat": 5.2,
+        "nl": "Vier minuten met een gloeiende opening, kaatsende lichtbanen en een omgekeerde estafette.",
+        "en": "Four minutes with a glowing introduction, bouncing bands and a reverse relay.",
     },
 }
 
@@ -72,18 +72,65 @@ def choreography(selected, style):
     return order
 
 
-def demo_frame(style, progress, pixels, color):
+def demo_frame(style, progress, pixels, color, variant=0, gain=1):
     progress = max(0, min(1, progress))
-    envelope = min(1, progress * 12, (1 - progress) * 9)
+    envelope = min(1, progress * 10, (1 - progress) * 8)
+    width = (.20 if style == "bounce" else .28) * (.8 + .1 * (variant % 5))
+    motion = progress if style != "bounce" else 1 - abs(1 - 2 * progress)
+    motif = variant % 6
     frame = bytearray()
     for pixel in range(pixels):
         x = pixel / max(1, pixels - 1)
+        if motif == 1:
+            x = 1 - x
+        elif motif == 2:
+            x = abs(2 * x - 1)
+        elif motif == 3:
+            x = 1 - abs(2 * x - 1)
+        band = max(0.0, 1 - abs(x - motion) / width)
+        if motif == 4:
+            echo = max(0.0, 1 - abs(x - motion + .23) / width)
+            band = max(band, .58 * echo)
+        elif motif == 5:
+            shimmer = .45 + .55 * math.sin(math.tau * (x * (9 + variant) - progress * 3)) ** 4
+            band *= shimmer
         if style == "answer":
-            level = .15 + .85 * math.sin(2 * math.pi * progress) ** 2
+            wave = .18 + .82 * math.sin(math.pi * (2 * progress - (.42 + .08 * (variant % 4)) * x)) ** 4
+            intensity = wave * (.4 + .6 * band)
         else:
-            head = 2 * progress if style == "bounce" else progress
-            head = 2 - head if head > 1 else head
-            width = .20 if style == "bounce" else .28
-            level = max(0.0, 1 - abs(x - head) / width) ** 1.5
-        frame.extend(round(channel * level * envelope) for channel in color)
+            intensity = band ** 1.5
+        frame.extend(round(channel * intensity * envelope * gain) for channel in color)
     return bytes(frame)
+
+
+class MusicResponse:
+    """Follow energy changes in LedFX's existing realtime pixel stream."""
+
+    def __init__(self):
+        self.received = None
+        self.average = None
+        self.energy = 0.0
+        self.peak_at = -10.0
+
+    def update(self, frame, received, now):
+        if not frame or now - received > 1.5:
+            self.average = None
+            self.energy = 0
+            return
+        if self.received == received:
+            return
+        self.received = received
+        energy = sum(max(r, g, b) for r, g, b in zip(frame[::3], frame[1::3], frame[2::3]))
+        energy /= 255 * (len(frame) // 3)
+        previous = self.energy
+        self.energy = energy
+        if self.average is None:
+            self.average = energy
+            return
+        if now - self.peak_at >= .27 and energy > self.average * 1.24 + .018 and energy > previous + .022:
+            self.peak_at = now
+        self.average += .15 * (energy - self.average)
+
+    @property
+    def gain(self):
+        return min(1, .30 + 1.7 * math.sqrt(self.energy))
