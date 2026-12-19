@@ -28,7 +28,7 @@ from aiohttp import ClientConnectorError, ClientError, ClientSession, ClientTime
 from PIL import Image, ImageDraw
 from xled import HighControlInterface
 
-from modules.demo_shows import DEMOS, choreography, demo_frame, targets as demo_targets
+from modules.demo_shows import DEMOS, MusicResponse, choreography, demo_frame, targets as demo_targets
 
 HTTP_PORT = int(os.environ.get("TWINKLY_HTTP_PORT", "18489"))
 DDP_PORT = int(os.environ.get("TWINKLY_DDP_PORT", "18490"))
@@ -764,6 +764,7 @@ class Controller:
         self.sequence_devices = {}
         self.sequence_error = None
         self.demo_cue = None
+        self.demo_gain = 1
         self.demo_hue = None
         self.demo_pending = None
         self.demo_error = None
@@ -1128,7 +1129,7 @@ class Controller:
                 elif pattern:
                     if pattern.startswith("demo:"):
                         cue = self.demo_cue
-                        frame = (demo_frame(cue[1], (now - cue[2]) / cue[3], PIXELS, cue[4])
+                        frame = (demo_frame(cue[1], (now - cue[2]) / cue[3], PIXELS, cue[4], cue[5], self.demo_gain)
                                  if cue and key in cue[0] else bytes(PIXELS * 3))
                     else:
                         frame = self.shared_pattern(pattern, int(now * self.fps))
@@ -1846,8 +1847,40 @@ class Controller:
             pass
         return device.mapping
 
-    async def play_room_demo(self, key, selected, level):
+    async def wait_demo_cue(self, end, response=None, earliest=None):
+        while not self.sequence_stop.is_set():
+            now = time.monotonic()
+            if now >= end:
+                return
+            if response is not None:
+                response.update(self.ddp.frame, self.ddp.received, now)
+                self.demo_gain = response.gain
+                if now >= earliest and (response.peak_at >= earliest or now - self.ddp.lit_at >= 1.6):
+                    return
+            wait = end - now if response is None else min(.06, end - now)
+            try:
+                await asyncio.wait_for(self.sequence_stop.wait(), wait)
+            except TimeoutError:
+                pass
+
+    async def wait_demo_music(self, response, deadline):
+        while not self.sequence_stop.is_set():
+            now = time.monotonic()
+            if now >= deadline:
+                return False
+            response.update(self.ddp.frame, self.ddp.received, now)
+            self.demo_gain = response.gain
+            if now - self.ddp.lit_at < 1.6 and response.energy > .003:
+                return True
+            await self.wait_demo_cue(min(deadline, now + .12))
+        return False
+
+    async def play_room_demo(self, key, selected, level, *, seconds=None, music=False):
         demo = DEMOS[key]
+        seconds = demo["seconds"] if seconds is None else seconds
+        response = MusicResponse() if music else None
+        variants = {target: index for index, target in enumerate(selected)}
+        self.demo_gain = 1
         black = bytes(PIXELS * 3)
         color = tuple(bytes.fromhex(demo["color"][1:]))
         spot_keys = [target for target, item in selected.items() if item["kind"] == "spot"]
@@ -1864,6 +1897,13 @@ class Controller:
                 raise ValueError("Een Twinkly-boom reageert niet tijdens de demo.")
 
         try:
+            if response is not None:
+                self.sequence_status = {"id": key, "name": demo["name"], "step": 1, "total": 1,
+                                        "ends": time.time() + seconds, "demo": True, "waiting_music": True}
+                if not await self.wait_demo_music(response, time.monotonic() + 30):
+                    if not self.sequence_stop.is_set():
+                        self.demo_error = "Geen muzieksignaal van LedFX ontvangen."
+                    return
             if spot_keys:
                 snapshots = await asyncio.gather(*(hue(spot, "snapshot") for spot in spot_keys))
                 shadows.update(zip(spot_keys, snapshots))
@@ -1885,43 +1925,54 @@ class Controller:
                 self.mark_sequence_devices(trees, level)
                 armed = bool(trees)
                 await darken(trees)
-            deadline = time.monotonic() + demo["seconds"]
+            deadline = time.monotonic() + seconds
             self.sequence_status = {"id": key, "name": demo["name"], "step": 1, "total": 1,
-                                    "ends": time.time() + demo["seconds"], "demo": True}
+                                    "ends": time.time() + seconds, "demo": True}
             cue_index = 0
             elapsed = 0
-            while not self.sequence_stop.is_set() and elapsed < demo["seconds"]:
-                if key == "encore":
-                    style = "relay" if elapsed < 13 else "bounce" if elapsed < 28 else "answer"
-                else:
-                    style = key
+            while not self.sequence_stop.is_set() and elapsed < seconds:
+                if response is not None and time.monotonic() - self.ddp.lit_at >= 1.6:
+                    self.sequence_status.update(waiting_music=True, target=None)
+                    if not await self.wait_demo_music(response, min(deadline, time.monotonic() + 30)):
+                        break
+                    self.sequence_status["waiting_music"] = False
+                chapter = min(3, int(4 * elapsed / seconds))
+                style = ("relay", "answer", "bounce", "relay")[chapter] if key == "encore" else key
                 order = choreography(selected, style)
-                if key == "encore" and style == "answer":
+                if chapter % 2:
                     order.reverse()
                 target = order[cue_index % len(order)]
                 item = selected[target]
-                beat = DEMOS[style]["beat"]
-                if self.sequence_status is not None:
-                    self.sequence_status["target"] = item["name"]
-                if item["kind"] == "spot":
-                    await hue(target, "on", (color, level))
+                variant = variants[target] + (6 * chapter)
+                self.sequence_status["target"] = item["name"]
+                start = time.monotonic()
+                is_spot = item["kind"] == "spot"
+                beat = .82 + .18 * (variant % 4) if is_spot else DEMOS[style]["beat"]
+                end = min(deadline, start + beat)
+                if is_spot:
+                    spot_level = max(1, round(level * (.64 + .12 * (variant % 4)) * self.demo_gain))
+                    await hue(target, "on", (color, spot_level))
                 else:
                     members = set(item["members"]).intersection(self.sequence_devices)
-                    self.demo_cue = (members, style, time.monotonic(), beat, color)
+                    self.demo_cue = (members, style, start, beat, color, variant)
                 try:
-                    remaining = min(beat, deadline - time.monotonic())
-                    if remaining > 0:
-                        await asyncio.wait_for(self.sequence_stop.wait(), remaining)
-                except TimeoutError:
-                    pass
+                    if response is None and is_spot and variant % 3 == 2:
+                        await self.wait_demo_cue(min(end, start + .36))
+                        if not self.sequence_stop.is_set() and time.monotonic() < end:
+                            await hue(target, "off")
+                            await self.wait_demo_cue(min(end, start + .58))
+                            if not self.sequence_stop.is_set() and time.monotonic() < end:
+                                await hue(target, "on", (color, max(1, round(spot_level * .68))))
+                    earliest = start + (.48 if is_spot else beat * .62)
+                    await self.wait_demo_cue(end, response, earliest)
                 finally:
                     self.demo_cue = None
-                    if item["kind"] == "spot":
+                    if is_spot:
                         await hue(target, "off")
                     else:
                         await darken(item["members"])
                 cue_index += 1
-                elapsed = demo["seconds"] - (deadline - time.monotonic())
+                elapsed = seconds - (deadline - time.monotonic())
         except (web.HTTPException, OSError, ValueError, RuntimeError, ClientError, KeyError) as exc:
             self.demo_error = str(exc) if not isinstance(exc, web.HTTPException) else exc.text
             LOG.warning("Room demo %r stopped: %s", demo["name"], self.demo_error)
@@ -1979,7 +2030,10 @@ class Controller:
             favorites = self.sequence_data["favorites"].copy()
             if action == "demo":
                 selection, level = data.get("targets"), data.get("level")
-                if (not isinstance(key, str) or key not in DEMOS or not isinstance(selection, list)
+                seconds, music = data.get("seconds"), data.get("music", False)
+                if ((seconds is not None and (type(seconds) is not int or seconds not in (120, 180, 240, 360)))
+                        or type(music) is not bool
+                        or not isinstance(key, str) or key not in DEMOS or not isinstance(selection, list)
                         or not 1 <= len(selection) <= 64
                         or any(not isinstance(target, str) for target in selection)
                         or len(set(selection)) != len(selection) or type(level) is not int or not 1 <= level <= 100):
@@ -2004,8 +2058,8 @@ class Controller:
                         self.demo_error = None
                     self.sequence_stop.clear()
                     self.sequence_error = None
-                    playback = (self.play_room_demo(key, selected, level) if action == "demo"
-                                else self.play_sequence(key, show))
+                    playback = (self.play_room_demo(key, selected, level, seconds=seconds, music=music)
+                                if action == "demo" else self.play_sequence(key, show))
                     self.sequence_task = asyncio.create_task(playback)
                 return web.json_response({"ok": True})
             if action == "favorite":

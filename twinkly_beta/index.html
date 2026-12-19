@@ -208,8 +208,15 @@ button:hover,.mixdesk button:hover{background:#2a313c;filter:none}.mixdesk butto
     <div class="demo-controls">
 
       <label><span id="demo-level-label"></span><span class="demo-slider"><input id="demo-level" type="range" min="1" max="100" value="60"><output id="demo-level-value" for="demo-level">60%</output></span></label>
+      <label><span id="demo-duration-label"></span><select id="demo-duration">
+        <option value="" id="demo-duration-default"></option>
+        <option value="120">2 min</option><option value="180">3 min</option>
+        <option value="240">4 min</option><option value="360">6 min</option>
+      </select></label>
+      <label><span><input id="demo-music" type="checkbox" aria-describedby="demo-music-help"> <span id="demo-music-label"></span></span></label>
       <button id="demo-stop" type="button" disabled></button>
     </div>
+    <p id="demo-music-help" hidden></p>
     <details id="demo-targets-panel" class="gap">
       <summary id="demo-target-label"></summary>
       <p id="demo-target-help"></p>
@@ -1877,6 +1884,15 @@ const demoLabels = {
   es: ['Demos','Espectáculos de luces','Un color por espectáculo. Los árboles y focos Hue se encienden por turnos.','Árboles y focos','Brillo','Detener','Actualizar','Reproducir','En curso','Iniciando…','Elige un árbol Twinkly o foco Hue disponible.','Elige las luces para el espectáculo.','Cargando luces…','No se pudieron cargar las luces.','No disponible'],
   de: ['Demos','Lichtshows','Eine Farbe pro Show. Bäume und Hue-Spots leuchten abwechselnd.','Bäume und Spots','Helligkeit','Demo stoppen','Aktualisieren','Abspielen','Läuft','Wird gestartet…','Wähle einen verfügbaren Twinkly-Baum oder Hue-Spot.','Wähle die Leuchten für die Show.','Leuchten werden geladen…','Leuchten konnten nicht geladen werden.','Nicht erreichbar'],
 };
+const demoPlaybackLabels = {
+  nl: ['Duur','Standaardduur per show','Reageer op muziek','Start muziek via Music Assistant met LedFX als speler. Twinkly reageert op het lichtsignaal van LedFX.','Wacht op muziek van LedFX…'],
+  en: ['Duration','Show default','React to music','Play music in Music Assistant with LedFX as a player. Twinkly reacts to the light signal from LedFX.','Waiting for music from LedFX…'],
+  es: ['Duración','Duración del espectáculo','Reaccionar a la música','Reproduce música en Music Assistant con LedFX como reproductor. Twinkly reacciona a la señal de LedFX.','Esperando música de LedFX…'],
+  de: ['Dauer','Standarddauer der Show','Auf Musik reagieren','Spiele Musik in Music Assistant mit LedFX als Player ab. Twinkly reagiert auf das Lichtsignal von LedFX.','Warte auf Musik von LedFX…'],
+};
+const demoDuration = byId('demo-duration');
+const demoMusic = byId('demo-music');
+demoDuration.onchange = demoMusic.onchange = () => renderDemos();
 const demoLevel = byId('demo-level');
 const demoCards = new Map();
 const demoChosen = new Set();
@@ -1916,6 +1932,10 @@ byId('demo-stop').onclick = async () => {
 
 function renderDemos() {
   const labels = demoLabels[lang.value];
+  const playback = demoPlaybackLabels[lang.value];
+  ['demo-duration-label','demo-duration-default','demo-music-label','demo-music-help']
+    .forEach((id,index) => { byId(id).textContent = playback[index]; });
+  byId('demo-music-help').hidden = !demoMusic.checked;
   ['nav-demos','demos-title','demos-intro','demo-target-label','demo-level-label','demo-stop']
     .forEach((id,index) => { byId(id).textContent = labels[index]; });
   const targets = demoTargets || [];
@@ -1962,14 +1982,15 @@ function renderDemos() {
       const footer = document.createElement('div');
       footer.className = 'demo-card-footer';
       const duration = document.createElement('span');
-      duration.textContent = demo.seconds + ' s';
+      duration.dataset.seconds = demo.seconds;
       const play = document.createElement('button');
       play.type = 'button';
       play.className = 'primary';
       play.setAttribute('aria-label', labels[7] + ' · ' + demo.name);
       play.onclick = async () => {
         await perform(play, async () => {
-          await request('sequences', {action:'demo', id, targets:selectedDemoTargets(), level:demoLevel.valueAsNumber});
+          await request('sequences', {action:'demo', id, targets:selectedDemoTargets(),
+            level:demoLevel.valueAsNumber, seconds:Number(demoDuration.value) || null, music:demoMusic.checked});
           return t('done');
         });
         renderDemos();
@@ -1977,18 +1998,22 @@ function renderDemos() {
       footer.append(duration, play);
       card.append(art,title,description,footer);
       grid.append(card);
-      demoCards.set(id,{card,play});
+      demoCards.set(id,{card,play,duration});
     }
   }
   const active = status?.sequence?.demo ? status.sequence : null;
   const pending = status?.demo_pending;
   const ready = selectedDemoTargets().length > 0 && !demoLoading && !demoLoadError;
   byId('demo-stop').disabled = !pending;
-  const message = active ? labels[8] + ' · ' + active.name + (active.target ? ' · ' + active.target : '')
+  const message = active?.waiting_music ? playback[4]
+    : active ? labels[8] + ' · ' + active.name + (active.target ? ' · ' + active.target : '')
     : pending ? labels[9] : status?.demo_error || (demoLoading ? labels[12]
       : demoLoadError ? labels[13] : !ready && demoTargets ? labels[10] : '');
   if (byId('demo-status').textContent !== message) byId('demo-status').textContent = message;
-  for (const [id,{card,play}] of demoCards) {
+  for (const [id,{card,play,duration}] of demoCards) {
+    const seconds = Number(demoDuration.value || duration.dataset.seconds);
+    const remainder = seconds % 60;
+    duration.textContent = Math.floor(seconds / 60) + ' min' + (remainder ? ' ' + remainder + ' s' : '');
     const playing = active?.id === id;
     card.classList.toggle('demo-playing',playing);
     play.textContent = playing ? labels[8] : labels[7];

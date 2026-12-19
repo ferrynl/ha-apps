@@ -1,3 +1,9 @@
+## 2.0.0-beta.82
+
+- Lichtshows duren standaard twee tot vier minuten. Kies desgewenst een vaste duur tot zes minuten.
+- Geef afzonderlijke Twinkly-bomen langere, verschillende bewegingen binnen dezelfde stijl. Hue-spots wisselen af met korte of dubbele accenten.
+- Kies Reageer op muziek om helderheid en het wisselen van lampen te laten reageren op het bestaande LedFX-signaal.
+
 ## 2.0.0-beta.81
 
 - Vervang de kamerbrede regenboogdemo’s door estafettes, ricochets en echo’s in één vaste kleur per show.
