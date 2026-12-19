@@ -1,3 +1,8 @@
+## 2.0.0-beta.81
+
+- Vervang de kamerbrede regenboogdemo’s door estafettes, ricochets en echo’s in één vaste kleur per show.
+- Kies Twinkly-bomen en losse Hue-spots. Elke cue gebruikt één boom of spot. De app herstelt de lampinstellingen na afloop.
+
 ## 2.0.0-beta.80
 
 - Voeg een aparte demopagina toe met vijf snelle Twinkly-patronen en de kamerbrede finale Room Encore van 42 seconden.

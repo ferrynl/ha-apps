@@ -206,10 +206,16 @@ button:hover,.mixdesk button:hover{background:#2a313c;filter:none}.mixdesk butto
     <h2 id="demos-title">Lichtshows</h2>
     <p id="demos-intro"></p>
     <div class="demo-controls">
-      <label><span id="demo-target-label"></span><select id="demo-target"></select></label>
+
       <label><span id="demo-level-label"></span><span class="demo-slider"><input id="demo-level" type="range" min="1" max="100" value="60"><output id="demo-level-value" for="demo-level">60%</output></span></label>
       <button id="demo-stop" type="button" disabled></button>
     </div>
+    <details id="demo-targets-panel" class="gap">
+      <summary id="demo-target-label"></summary>
+      <p id="demo-target-help"></p>
+      <div id="demo-targets" class="lighting-controls"></div>
+      <button id="demo-refresh" type="button"></button>
+    </details>
     <p id="demo-status" role="status"></p>
   </div>
   <div id="demo-grid" class="demo-grid"></div>
@@ -1866,15 +1872,38 @@ byId('network-refresh').onclick = refreshNetwork;
 document.addEventListener('visibilitychange',() => { if (!document.hidden) refreshNetwork(); });
 
 const demoLabels = {
-  nl: ['Demo’s','Lichtshows','Razende kleuren en kamerbrede lichtshows voor je Twinkly-lampen.','Lampen','Helderheid','Stop demo','Hele kamer','Speel af','Speelt','Starten…','Voeg een Twinkly-lamp toe om een demo af te spelen.'],
-  en: ['Demos','Light shows','Fast colours and room-wide light shows for your Twinkly lights.','Lights','Brightness','Stop demo','Whole room','Play','Playing','Starting…','Add a Twinkly light to play a demo.'],
-  es: ['Demos','Espectáculos de luces','Colores rápidos y espectáculos para iluminar toda la habitación.','Luces','Brillo','Detener','Toda la habitación','Reproducir','En curso','Iniciando…','Añade una luz Twinkly para reproducir una demo.'],
-  de: ['Demos','Lichtshows','Rasante Farben und Lichtshows für den ganzen Raum.','Leuchten','Helligkeit','Demo stoppen','Ganzer Raum','Abspielen','Läuft','Wird gestartet…','Füge eine Twinkly-Leuchte hinzu, um eine Demo abzuspielen.'],
+  nl: ['Demo’s','Lichtshows','Eén kleur per show. Bomen en Hue-spots lichten om de beurt op.','Bomen en spots','Helderheid','Stop demo','Vernieuwen','Speel af','Speelt','Starten…','Selecteer een beschikbare Twinkly-boom of Hue-spot.','Kies de lampen die aan de show meedoen.','Lampen laden…','De lampen konden niet worden geladen.','Niet bereikbaar'],
+  en: ['Demos','Light shows','One colour per show. Trees and Hue spots take turns lighting up.','Trees and spots','Brightness','Stop demo','Refresh','Play','Playing','Starting…','Select an available Twinkly tree or Hue spot.','Choose the lights that take part in the show.','Loading lights…','Could not load the lights.','Unavailable'],
+  es: ['Demos','Espectáculos de luces','Un color por espectáculo. Los árboles y focos Hue se encienden por turnos.','Árboles y focos','Brillo','Detener','Actualizar','Reproducir','En curso','Iniciando…','Elige un árbol Twinkly o foco Hue disponible.','Elige las luces para el espectáculo.','Cargando luces…','No se pudieron cargar las luces.','No disponible'],
+  de: ['Demos','Lichtshows','Eine Farbe pro Show. Bäume und Hue-Spots leuchten abwechselnd.','Bäume und Spots','Helligkeit','Demo stoppen','Aktualisieren','Abspielen','Läuft','Wird gestartet…','Wähle einen verfügbaren Twinkly-Baum oder Hue-Spot.','Wähle die Leuchten für die Show.','Leuchten werden geladen…','Leuchten konnten nicht geladen werden.','Nicht erreichbar'],
 };
-const demoTarget = byId('demo-target');
 const demoLevel = byId('demo-level');
 const demoCards = new Map();
-let demoControlsSignature = '', demoCatalogSignature = '';
+const demoChosen = new Set();
+let demoTargets, demoLoading = false, demoLoadError = false, demoCatalogSignature = '';
+let demoTargetsSignature = '';
+function selectedDemoTargets() {
+  return (demoTargets || []).filter(target => target.available && demoChosen.has(target.id)).map(target => target.id);
+}
+async function loadDemoTargets() {
+  if (demoLoading) return;
+  demoLoading = true;
+  demoLoadError = false;
+  renderDemos();
+  try {
+    const {targets} = await request('demo-targets');
+    if (!demoTargets) {
+      for (const target of targets) if (target.available && target.default) demoChosen.add(target.id);
+    }
+    demoTargets = targets;
+  } catch {
+    demoLoadError = true;
+  } finally {
+    demoLoading = false;
+    renderDemos();
+  }
+}
+byId('demo-refresh').onclick = loadDemoTargets;
 demoLevel.oninput = () => { byId('demo-level-value').value = demoLevel.value + '%'; };
 byId('demo-stop').onclick = async () => {
   const button = byId('demo-stop');
@@ -1889,14 +1918,27 @@ function renderDemos() {
   const labels = demoLabels[lang.value];
   ['nav-demos','demos-title','demos-intro','demo-target-label','demo-level-label','demo-stop']
     .forEach((id,index) => { byId(id).textContent = labels[index]; });
-  const targets = [['*', labels[6]], ...Object.entries(visibleGroups())
-    .filter(([,group]) => group.members.length).map(([id,group]) => [id,group.name])];
-  const targetSignature = JSON.stringify(targets);
-  if (targetSignature !== demoControlsSignature) {
-    const previous = demoTarget.value;
-    demoTarget.replaceChildren(...targets.map(([id,name]) => new Option(name,id)));
-    if (targets.some(([id]) => id === previous)) demoTarget.value = previous;
-    demoControlsSignature = targetSignature;
+  const targets = demoTargets || [];
+  byId('demo-target-help').textContent = labels[11];
+  byId('demo-refresh').textContent = labels[6];
+  byId('demo-refresh').disabled = demoLoading;
+  const targetSignature = JSON.stringify([lang.value, targets]);
+  if (targetSignature !== demoTargetsSignature) {
+    demoTargetsSignature = targetSignature;
+    byId('demo-targets').replaceChildren(...targets.map(target => {
+      const row = document.createElement('label');
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.disabled = !target.available;
+      check.checked = target.available && demoChosen.has(target.id);
+      check.onchange = () => {
+        if (check.checked) demoChosen.add(target.id);
+        else demoChosen.delete(target.id);
+        renderDemos();
+      };
+      row.append(check, target.name + (target.available ? '' : ' · ' + labels[14]));
+      return row;
+    }));
   }
   const catalog = status?.demos || {};
   const catalogSignature = JSON.stringify([lang.value, catalog]);
@@ -1912,7 +1954,7 @@ function renderDemos() {
       const art = document.createElement('div');
       art.className = 'demo-art';
       art.setAttribute('aria-hidden','true');
-      art.style.setProperty('--demo-colors',demo.colors.join(', '));
+      art.style.setProperty('--demo-colors','#10141b, ' + demo.color + ', #10141b');
       const title = document.createElement('h3');
       title.textContent = demo.name;
       const description = document.createElement('p');
@@ -1927,7 +1969,7 @@ function renderDemos() {
       play.setAttribute('aria-label', labels[7] + ' · ' + demo.name);
       play.onclick = async () => {
         await perform(play, async () => {
-          await request('sequences', {action:'demo', id, group:demoTarget.value, level:demoLevel.valueAsNumber});
+          await request('sequences', {action:'demo', id, targets:selectedDemoTargets(), level:demoLevel.valueAsNumber});
           return t('done');
         });
         renderDemos();
@@ -1940,10 +1982,11 @@ function renderDemos() {
   }
   const active = status?.sequence?.demo ? status.sequence : null;
   const pending = status?.demo_pending;
-  const ready = Boolean(status?.devices?.length);
+  const ready = selectedDemoTargets().length > 0 && !demoLoading && !demoLoadError;
   byId('demo-stop').disabled = !pending;
-  const message = active ? labels[8] + ' · ' + active.name
-    : pending ? labels[9] : status?.demo_error || (status && !ready ? labels[10] : '');
+  const message = active ? labels[8] + ' · ' + active.name + (active.target ? ' · ' + active.target : '')
+    : pending ? labels[9] : status?.demo_error || (demoLoading ? labels[12]
+      : demoLoadError ? labels[13] : !ready && demoTargets ? labels[10] : '');
   if (byId('demo-status').textContent !== message) byId('demo-status').textContent = message;
   for (const [id,{card,play}] of demoCards) {
     const playing = active?.id === id;
@@ -1988,7 +2031,10 @@ function showPage() {
     refreshNetwork();
   }
   if (page === 'tests') renderTestPage();
-  if (page === 'demos') renderDemos();
+  if (page === 'demos') {
+    renderDemos();
+    if (!demoTargets) loadDemoTargets();
+  }
   if (page === 'control') schedulePreview();
   window.dispatchEvent(new CustomEvent('lighting-page', {detail: page}));
 }
