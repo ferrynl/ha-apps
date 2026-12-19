@@ -1663,9 +1663,9 @@ test('demo page selects a tree and individual spot and stops the show', async ({
  await expect(page.getByRole('checkbox',{name:'Grote boom'})).toBeChecked();
  await page.getByRole('checkbox',{name:'Spot 1'}).check();
  await page.locator('#demo-level').fill('45');
- await page.getByLabel('Duur',{exact:true}).selectOption('360');
+ await page.locator('#demo-duration').selectOption('360');
  await page.getByRole('checkbox',{name:'Reageer op muziek'}).check();
- await expect(page.getByText('6 min',{exact:true}).last()).toBeVisible();
+ await expect(page.locator('#demo-grid').getByText('6 min',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Speel af · Kamerfinale'}).click();
  await expect(page.locator('#demo-status')).toHaveText('Speelt · Kamerfinale · Grote boom');
  await page.getByRole('button',{name:'Stop demo',exact:true}).click();
