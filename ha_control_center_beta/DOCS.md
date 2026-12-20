@@ -1,9 +1,7 @@
-# Home Control Center Beta
+# Home Control Center
 
-Installeer **Home Control Center Beta**, start de app handmatig en open de webinterface. Controleer of **Geavanceerde modus** aanstaat in je Home Assistant-profiel als je de beta niet ziet.
+Install or update **Home Control Center** from the Home Assistant app catalog and open its web interface. Existing Home Control Center Beta installations use the same app identifier and can update in place. Home Assistant stores collected history and settings in the app's own data directory.
 
-De beta toont appopslag, dagelijkse historie, back-ups en lokale beveiligingsstatus. In combinatie met HA Bandwidth toont hij de dagtotalen voor de Home Assistant-server, OpenWrt en modem als de gebruikelijke MQTT-sensoren worden gepubliceerd. Bestaande HA Bandwidth- en Security Center-installaties kunnen naast deze beta blijven draaien.
+The dashboard covers network traffic, local security evidence, system performance, storage and backups. Configure OpenWrt, modem sensors and NextDNS under Settings. Migration tools are also available there. Home Assistant Ingress provides administrator access.
 
-De app gebruikt Home Assistant Ingress voor beheerders. Toegang tot de Supervisor en Home Assistant Core is nodig voor de huidige overzichten. De app gebruikt deze API's voor leesverzoeken. Ruwe schijftoegang en de optionele SMART-worker worden in deze winkelinstallatie niet automatisch ingeschakeld. Historie die deze beta verzamelt, staat in de eigen appgegevens.
-
-De eerste praktijktest controleert Ingress, live metingen waar beschikbaar en behoud van opslaghistorie na een herstart. Meld resultaten en eventuele foutmeldingen bij de [Control Center-tickets](https://github.com/ferrynl/ha-control-center/issues).
+Optional collectors are available as separate apps. Use the [Control Center issue tracker](https://github.com/ferrynl/ha-control-center/issues) for feedback.
