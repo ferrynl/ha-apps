@@ -1,3 +1,7 @@
+# 1.0.2
+
+- Add a NextDNS setting to skip direct IPv6 probes on IPv4-only networks. Disabled probes are excluded from the NextDNS status.
+
 # 1.0.1
 
 - First stable release. Existing installations can update in place.
