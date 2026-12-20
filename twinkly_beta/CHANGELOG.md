@@ -1,3 +1,9 @@
+## 2.0.0-beta.83
+
+- Houd de hele geselecteerde Twinkly-boom zichtbaar en laat het patroon erboven bewegen.
+- Bekijk de live Twinkly- en Hue-uitvoer in het 3D-huis op de demopagina.
+- Maak een lichtshow op een tijdlijn. Kies per clip een lamp en duur, versleep de clips en speel de tijdlijn direct af. De browser onthoudt de tijdlijn.
+
 ## 2.0.0-beta.82
 
 - Lichtshows duren standaard twee tot vier minuten. Kies desgewenst een vaste duur tot zes minuten.

@@ -74,7 +74,7 @@ def choreography(selected, style):
 
 def demo_frame(style, progress, pixels, color, variant=0, gain=1):
     progress = max(0, min(1, progress))
-    envelope = min(1, progress * 10, (1 - progress) * 8)
+    envelope = min(1, progress * 16, (1 - progress) * 12)
     width = (.20 if style == "bounce" else .28) * (.8 + .1 * (variant % 5))
     motion = progress if style != "bounce" else 1 - abs(1 - 2 * progress)
     motif = variant % 6
@@ -99,6 +99,7 @@ def demo_frame(style, progress, pixels, color, variant=0, gain=1):
             intensity = wave * (.4 + .6 * band)
         else:
             intensity = band ** 1.5
+        intensity = .56 + .44 * intensity
         frame.extend(round(channel * intensity * envelope * gain) for channel in color)
     return bytes(frame)
 
@@ -133,4 +134,4 @@ class MusicResponse:
 
     @property
     def gain(self):
-        return min(1, .30 + 1.7 * math.sqrt(self.energy))
+        return min(1, .65 + .85 * math.sqrt(self.energy))
