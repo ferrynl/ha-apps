@@ -1,3 +1,9 @@
+# 1.0.0-rc.7
+
+- Run an offline source check from Security for the Python files shipped with Control Center.
+- Review matched rules with file names and line numbers. The report shows checked and skipped files.
+- Open external Semgrep CSV or JSON reports locally in the browser.
+
 # 1.0.0-rc.6
 
 - Show imported server traffic when switching from today's automatic WAN view to a longer period.
