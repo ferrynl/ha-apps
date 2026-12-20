@@ -2448,6 +2448,10 @@ window.createLightingTools = ({mount, house, nav, api, node, field, language, ro
         }
         demo.paint();
       },
+      replaceStates: states => {
+        demo.states = states;
+        demo.paint();
+      },
       close: () => {
         demo.generation++;
         demo.resize?.disconnect();

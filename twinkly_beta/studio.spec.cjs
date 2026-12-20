@@ -1672,3 +1672,59 @@ test('demo page selects a tree and individual spot and stops the show', async ({
  await expect(page.getByRole('button',{name:'Stop demo',exact:true})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Speel af · Kamerfinale'})).toBeEnabled();
 });
+
+
+test('light timeline reorders timed clips and paints the active house lights', async ({page}) => {
+ const tree = '["twinkly","tree"]';
+ const spot = '["hue","bridge","spot"]';
+ let playing = false;
+ let playback;
+ await page.route('**/status', route => route.fulfill({json:{
+  devices:[], demos:{relay:{name:'Gouden estafette',seconds:120,color:'#ffae42'}},
+  demo_pending:playing?'relay':null,
+ }}));
+ await page.route('**/demo-targets', route => route.fulfill({json:{targets:[
+  {id:'twinkly:tree',preview_id:tree,members:[tree],name:'Boom',kind:'tree',available:true,default:true},
+  {id:spot,preview_id:spot,members:[],name:'Plafondspot',kind:'spot',available:true,default:true},
+ ]}}));
+ await page.route('**/lighting', route => route.fulfill({json:{
+  lights:[{id:tree,name:'Boom',provider:'twinkly'},{id:spot,name:'Plafondspot',provider:'hue'}]
+    .map(light => ({...light,status:'online',capabilities:{},state:{}})),
+  spatial_groups:{},groups:{},scenes:{},connections:{},
+ }}));
+ await page.route('**/lighting/projects/overview', route => route.fulfill({json:{
+  revision:'test',walls:[{id:'default',slot:0,dimensions:{width_m:5,height_m:2.5},points:[[tree,[45,40,18]]]}],
+  ceiling_lights:{0:[[spot,[50,50,12]]]},
+ }}));
+ await page.route('**/sequences', async route => {
+  playback = route.request().postDataJSON();
+  playing = true;
+  await route.fulfill({json:{ok:true}});
+ });
+ let cue = 0;
+ await page.route('**/demo-preview', route => route.fulfill({json:playing ? {
+  clip:cue, lights:{[spot]:{colors:[cue ? [0,0,0] : [255,170,60]]},
+    [tree]:{colors:[cue ? [255,170,60] : [0,0,0]]}},
+ } : {lights:{},clip:null}}));
+ await page.goto('http://127.0.0.1:8765/index.html#demos');
+ const editor = page.locator('#demo-timeline');
+ await editor.getByRole('button',{name:'Vul met gekozen lampen'}).click();
+ const length = editor.locator('#demo-clip-seconds');
+ await length.fill('7');
+ await length.press('Tab');
+ await editor.getByRole('button',{name:'Eerder',exact:true}).click();
+ await expect(editor.locator('[data-clip="0"]')).toHaveText('Plafondspot · 7 s');
+ await editor.getByRole('button',{name:'Speel tijdlijn af'}).click();
+ await expect.poll(() => playback).toEqual({action:'demo',id:'relay',level:60,
+  timeline:[{target:spot,seconds:7},{target:'twinkly:tree',seconds:5}]});
+ const house = page.locator('#demo-house');
+ const wall = house.locator('.house-3d-wall-interior [data-test-light]');
+ const ceiling = house.locator('.house-3d-ceiling [data-test-light]');
+ await expect(wall).toHaveClass(/house-test-dark/);
+ await expect(ceiling).toHaveClass(/house-test-active/);
+ await expect(editor.locator('[data-clip="0"]')).toHaveClass(/demo-clip-live/);
+ cue = 1;
+ await expect(ceiling).toHaveClass(/house-test-dark/);
+ await expect(wall).not.toHaveClass(/house-test-dark/);
+ await expect(editor.locator('[data-clip="1"]')).toHaveClass(/demo-clip-live/);
+});

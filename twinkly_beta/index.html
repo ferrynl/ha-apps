@@ -226,6 +226,34 @@ button:hover,.mixdesk button:hover{background:#2a313c;filter:none}.mixdesk butto
     <p id="demo-status" role="status"></p>
   </div>
   <div id="demo-grid" class="demo-grid"></div>
+  <section id="demo-timeline" class="demo-editor gap" aria-labelledby="demo-timeline-title">
+    <div class="demo-editor-header">
+      <h3 id="demo-timeline-title"></h3>
+      <output id="demo-timeline-total"></output>
+      <button id="demo-timeline-play" type="button" class="primary" disabled></button>
+    </div>
+    <div class="demo-editor-toolbar">
+      <label id="demo-clip-target-label" for="demo-clip-target"></label>
+      <select id="demo-clip-target"></select>
+      <button id="demo-clip-add" type="button"></button>
+      <button id="demo-clip-seed" type="button"></button>
+      <label id="demo-clip-style-label" for="demo-clip-style"></label>
+      <select id="demo-clip-style"></select>
+    </div>
+    <div class="demo-timeline-scroll" tabindex="0" aria-labelledby="demo-timeline-title">
+      <div id="demo-timeline-tracks"></div>
+    </div>
+    <div id="demo-clip-inspector" class="demo-editor-toolbar" hidden>
+      <strong id="demo-clip-name"></strong>
+      <label id="demo-clip-seconds-label" for="demo-clip-seconds"></label>
+      <input id="demo-clip-seconds" type="number" min="1" max="60" step="1">
+      <button id="demo-clip-earlier" type="button"></button>
+      <button id="demo-clip-later" type="button"></button>
+      <button id="demo-clip-remove" type="button"></button>
+    </div>
+    <p id="demo-timeline-status" role="status"></p>
+  </section>
+  <section id="demo-house" class="house-3d mixer-demo-house gap"></section>
 </section>
 <section id="tests-page" hidden>
 <h2 id="tests-title"></h2><p id="tests-help"></p>
@@ -1897,7 +1925,7 @@ const demoLevel = byId('demo-level');
 const demoCards = new Map();
 const demoChosen = new Set();
 let demoTargets, demoLoading = false, demoLoadError = false, demoCatalogSignature = '';
-let demoTargetsSignature = '';
+let demoTargetsSignature = '', demoHouseSignature = '';
 function selectedDemoTargets() {
   return (demoTargets || []).filter(target => target.available && demoChosen.has(target.id)).map(target => target.id);
 }
@@ -1929,6 +1957,206 @@ byId('demo-stop').onclick = async () => {
   });
   renderDemos();
 };
+
+const timelineLabels = {
+  nl: ['Lichttijdlijn','Speel tijdlijn af','Lamp','Clip toevoegen','Vul met gekozen lampen','Stijl','Seconden','Eerder','Later','Verwijder clip','Sleep clips om ze te verplaatsen. Stel de speelduur per clip in.','Voeg een lamp toe om de tijdlijn te vullen.','Onbereikbaar'],
+  en: ['Light timeline','Play timeline','Light','Add clip','Use selected lights','Style','Seconds','Earlier','Later','Remove clip','Drag clips to reorder them. Set how long each clip plays.','Add a light to start the timeline.','Unavailable'],
+  es: ['Línea de tiempo','Reproducir línea de tiempo','Luz','Añadir clip','Usar luces seleccionadas','Estilo','Segundos','Antes','Después','Quitar clip','Arrastra los clips para ordenarlos. Ajusta la duración de cada clip.','Añade una luz para empezar.','No disponible'],
+  de: ['Licht-Timeline','Timeline abspielen','Leuchte','Clip hinzufügen','Ausgewählte Leuchten nutzen','Stil','Sekunden','Früher','Später','Clip entfernen','Ziehe Clips, um sie zu sortieren. Lege ihre Dauer fest.','Füge eine Leuchte hinzu.','Nicht erreichbar'],
+};
+const demoTimelineKey = 'twinkly-demo-timeline';
+let demoClips = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(demoTimelineKey) || '[]');
+  if (Array.isArray(saved)) demoClips = saved.slice(0,48).filter(clip => clip && typeof clip.target === 'string'
+    && Number.isInteger(clip.seconds) && clip.seconds >= 1 && clip.seconds <= 60);
+} catch {}
+let selectedDemoClip = demoClips.length ? 0 : -1;
+let draggedDemoClip = -1, liveDemoClip = null;
+window.addEventListener('twinkly-demo-clip', event => {
+  if (liveDemoClip === event.detail) return;
+  liveDemoClip = event.detail;
+  for (const button of byId('demo-timeline-tracks').querySelectorAll('[data-clip]')) {
+    button.classList.toggle('demo-clip-live', Number(button.dataset.clip) === liveDemoClip);
+  }
+});
+let timelineTargetSignature = '', timelineStyleSignature = '', timelineGridSignature = '';
+const timelineTarget = byId('demo-clip-target');
+const timelineStyle = byId('demo-clip-style');
+const timelineLength = byId('demo-clip-seconds');
+
+function saveTimeline() {
+  localStorage.setItem(demoTimelineKey, JSON.stringify(demoClips));
+  renderDemos();
+}
+
+function moveDemoClip(from, to) {
+  if (from < 0 || from >= demoClips.length || to < 0 || to >= demoClips.length || from === to) return;
+  const [clip] = demoClips.splice(from,1);
+  demoClips.splice(to,0,clip);
+  selectedDemoClip = to;
+  saveTimeline();
+  byId('demo-timeline-tracks').querySelector('[data-clip="' + to + '"]')?.focus();
+}
+
+byId('demo-clip-add').onclick = () => {
+  if (!timelineTarget.value || demoClips.length >= 48) return;
+  const target = demoTargets.find(item => item.id === timelineTarget.value);
+  demoClips.push({target:target.id, seconds:target.kind === 'spot' ? 2 : 5});
+  selectedDemoClip = demoClips.length - 1;
+  saveTimeline();
+};
+byId('demo-clip-seed').onclick = () => {
+  const selected = new Set(selectedDemoTargets());
+  const added = new Set(demoClips.map(clip => clip.target));
+  for (const target of demoTargets || []) {
+    if (selected.has(target.id) && !added.has(target.id) && demoClips.length < 48) {
+      demoClips.push({target:target.id,seconds:target.kind === 'spot' ? 2 : 5});
+    }
+  }
+  selectedDemoClip = demoClips.length - 1;
+  saveTimeline();
+};
+byId('demo-clip-remove').onclick = () => {
+  if (selectedDemoClip < 0) return;
+  demoClips.splice(selectedDemoClip,1);
+  selectedDemoClip = Math.min(selectedDemoClip,demoClips.length - 1);
+  saveTimeline();
+};
+byId('demo-clip-earlier').onclick = () => moveDemoClip(selectedDemoClip, selectedDemoClip - 1);
+byId('demo-clip-later').onclick = () => moveDemoClip(selectedDemoClip, selectedDemoClip + 1);
+timelineLength.onchange = () => {
+  const clip = demoClips[selectedDemoClip];
+  if (!clip) return;
+  if (timelineLength.validity.valid && Number.isInteger(timelineLength.valueAsNumber)) {
+    clip.seconds = timelineLength.valueAsNumber;
+    saveTimeline();
+  } else {
+    timelineLength.value = clip.seconds;
+  }
+};
+byId('demo-timeline-play').onclick = async () => {
+  const button = byId('demo-timeline-play');
+  await perform(button, async () => {
+    await request('sequences', {action:'demo', id:timelineStyle.value,
+      timeline:demoClips.map(clip => ({...clip})), level:demoLevel.valueAsNumber});
+    return t('done');
+  });
+  renderDemos();
+};
+
+function renderTimeline(targets, catalog, pending) {
+  const labels = timelineLabels[lang.value];
+  ['demo-timeline-title','demo-timeline-play','demo-clip-target-label','demo-clip-add','demo-clip-seed',
+    'demo-clip-style-label','demo-clip-seconds-label','demo-clip-earlier','demo-clip-later','demo-clip-remove']
+    .forEach((id,index) => { byId(id).textContent = labels[index]; });
+  const targetsById = new Map(targets.map(target => [target.id,target]));
+  const available = targets.filter(target => target.available);
+  const targetSignature = JSON.stringify(available);
+  if (targetSignature !== timelineTargetSignature) {
+    const value = timelineTarget.value;
+    timelineTarget.replaceChildren(...available.map(target => new Option(target.name,target.id)));
+    if (available.some(target => target.id === value)) timelineTarget.value = value;
+    timelineTargetSignature = targetSignature;
+  }
+  const styles = Object.entries(catalog);
+  const styleSignature = JSON.stringify(styles.map(([key,demo]) => [key,demo.name]));
+  if (styleSignature !== timelineStyleSignature) {
+    const value = timelineStyle.value;
+    timelineStyle.replaceChildren(...styles.map(([key,demo]) => new Option(demo.name,key)));
+    if (catalog[value]) timelineStyle.value = value;
+    timelineStyleSignature = styleSignature;
+  }
+  const total = demoClips.reduce((sum,clip) => sum + clip.seconds,0);
+  const formatTime = seconds => Math.floor(seconds/60) + ':' + String(seconds % 60).padStart(2,'0');
+  byId('demo-timeline-total').value = formatTime(total);
+  const playReady = demoClips.length && total <= 900 && timelineStyle.value
+    && demoClips.every(clip => targetsById.get(clip.target)?.available);
+  byId('demo-timeline-play').disabled = !playReady || Boolean(pending);
+  byId('demo-clip-add').disabled = !available.length || demoClips.length >= 48 || Boolean(pending);
+  byId('demo-clip-seed').disabled = !available.length || demoClips.length >= 48
+    || !selectedDemoTargets().some(id => !demoClips.some(clip => clip.target === id)) || Boolean(pending);
+  const clip = demoClips[selectedDemoClip];
+  const inspector = byId('demo-clip-inspector');
+  const editable = Boolean(clip) && !pending;
+  inspector.hidden = !clip;
+  if (clip) {
+    byId('demo-clip-name').textContent = targetsById.get(clip.target)?.name || labels[12];
+    if (document.activeElement !== timelineLength) timelineLength.value = clip.seconds;
+  }
+  timelineLength.disabled = !editable;
+  byId('demo-clip-earlier').disabled = !editable || selectedDemoClip < 1;
+  byId('demo-clip-later').disabled = !editable || selectedDemoClip >= demoClips.length - 1;
+  byId('demo-clip-remove').disabled = !editable;
+  byId('demo-timeline-status').textContent = !demoClips.length ? labels[11]
+    : total > 900 ? '15 min max.' : !playReady && targets.length ? labels[12] : labels[10];
+
+  const root = byId('demo-timeline-tracks');
+  const signature = JSON.stringify([demoClips,targets,pending]);
+  if (signature !== timelineGridSignature) {
+    timelineGridSignature = signature;
+    const px = Math.max(12, Math.min(42, 640 / (total || 1)));
+    const width = Math.max(400, total * px + 24);
+    const makeTrack = (name, className) => {
+      const row = document.createElement('div');
+      row.className = 'demo-timeline-row ' + className;
+      const title = document.createElement('span');
+      title.textContent = name;
+      const track = document.createElement('div');
+      track.className = 'demo-timeline-track';
+      track.style.width = width + 'px';
+      row.append(title,track);
+      root.append(row);
+      return track;
+    };
+    root.replaceChildren();
+    const ruler = makeTrack('', 'demo-timeline-ruler');
+    const tick = total > 300 ? 30 : total > 100 ? 10 : total > 45 ? 5 : 2;
+    for (let second = 0; second * px < width - 18; second += tick) {
+      const mark = document.createElement('span');
+      mark.style.left = second * px + 'px';
+      mark.textContent = formatTime(second);
+      ruler.append(mark);
+    }
+    const tracks = {tree:makeTrack('Twinkly','demo-track-tree'),spot:makeTrack('Hue','demo-track-spot')};
+    let position = 0;
+    for (const [index,entry] of demoClips.entries()) {
+      const target = targetsById.get(entry.target);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'demo-clip';
+      button.dataset.clip = index;
+      button.dataset.available = Boolean(target?.available);
+      button.style.left = position * px + 'px';
+      button.style.width = entry.seconds * px + 'px';
+      button.textContent = (target?.name || labels[12]) + ' · ' + entry.seconds + ' s';
+      button.title = button.textContent;
+      button.draggable = !pending;
+      button.onclick = () => { selectedDemoClip = index; renderDemos(); };
+      button.ondragstart = event => {
+        draggedDemoClip = index;
+        event.dataTransfer.setData('text/plain', String(index));
+        event.dataTransfer.effectAllowed = 'move';
+      };
+      button.ondragend = () => { draggedDemoClip = -1; };
+      button.ondragover = event => {
+        if (draggedDemoClip >= 0 && !pending) event.preventDefault();
+      };
+      button.ondrop = event => {
+        event.preventDefault();
+        if (!pending) moveDemoClip(draggedDemoClip,index);
+        draggedDemoClip = -1;
+      };
+      tracks[target?.kind || 'tree'].append(button);
+      position += entry.seconds;
+    }
+  }
+  for (const button of root.querySelectorAll('[data-clip]')) {
+    const index = Number(button.dataset.clip);
+    button.setAttribute('aria-pressed',String(index === selectedDemoClip));
+    button.classList.toggle('demo-clip-live', liveDemoClip === index);
+  }
+}
 
 function renderDemos() {
   const labels = demoLabels[lang.value];
@@ -2003,7 +2231,18 @@ function renderDemos() {
   }
   const active = status?.sequence?.demo ? status.sequence : null;
   const pending = status?.demo_pending;
-  const ready = selectedDemoTargets().length > 0 && !demoLoading && !demoLoadError;
+  const chosen = selectedDemoTargets();
+  const houseIds = new Set([...chosen, ...demoClips.map(clip => clip.target)]);
+  const houseTargets = targets.filter(target => houseIds.has(target.id)).map(target => ({
+    id: target.preview_id || target.id, members: target.members || [], name: target.name,
+  }));
+  const houseSignature = JSON.stringify(houseTargets);
+  if (houseSignature !== demoHouseSignature) {
+    demoHouseSignature = houseSignature;
+    window.dispatchEvent(new CustomEvent('twinkly-demo-targets', {detail: houseTargets}));
+  }
+  renderTimeline(targets,catalog,pending);
+  const ready = chosen.length > 0 && !demoLoading && !demoLoadError;
   byId('demo-stop').disabled = !pending;
   const message = active?.waiting_music ? playback[4]
     : active ? labels[8] + ' · ' + active.name + (active.target ? ' · ' + active.target : '')

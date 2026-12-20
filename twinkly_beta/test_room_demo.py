@@ -47,6 +47,13 @@ class RoomDemoTest(unittest.TestCase):
             self.assertFalse(any(middle[2::3]))
             self.assertTrue(all(abs(r - 2 * g) <= 1 for r, g in zip(middle[::3], middle[1::3])))
 
+    def test_the_entire_tree_stays_visible_during_the_cue(self):
+        for style in ("relay", "bounce", "answer"):
+            for variant in range(6):
+                frame = demo_frame(style, .5, 120, (200, 80, 40), variant, .65)
+                self.assertGreaterEqual(min(frame[::3]), 70)
+                self.assertGreater(max(frame[::3]), min(frame[::3]))
+
     def test_trees_have_distinct_motion_in_the_same_color(self):
         frames = {demo_frame("relay", .36, 120, (120, 40, 0), variant) for variant in range(6)}
         self.assertEqual(len(frames), 6)

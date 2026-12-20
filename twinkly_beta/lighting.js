@@ -1031,6 +1031,48 @@
     },
   });
 
+  let roomDemoHouse, roomDemoLayout, roomDemoTargets = [], roomDemoTimer;
+  let roomDemoGeneration = 0, roomDemoPoll = 0, roomDemoStates = {};
+
+  async function updateRoomDemoHouse(generation) {
+    const container = el("demo-house");
+    try {
+      if (!data) await refresh(false);
+      if (generation !== roomDemoGeneration || context !== "demos") return;
+      roomDemoLayout ||= api("lighting/projects/overview");
+      const layout = await roomDemoLayout;
+      if (generation !== roomDemoGeneration || context !== "demos") return;
+      roomDemoHouse ||= renderTools.demoPreview(container, data);
+      await roomDemoHouse.render(layout, roomDemoTargets);
+      if (generation === roomDemoGeneration) roomDemoHouse?.replaceStates(roomDemoStates);
+    } catch {
+      roomDemoLayout = undefined;
+      if (generation === roomDemoGeneration && context === "demos") {
+        container.replaceChildren(node("p", el("language").value === "nl"
+          ? "Het 3D-huis kon niet worden geladen." : "Could not load the 3D house."));
+      }
+    }
+  }
+
+  async function pollRoomDemoHouse(generation) {
+    let result;
+    try {
+      result = await api("demo-preview");
+    } catch {
+      result = {};
+    }
+    if (generation !== roomDemoPoll) return;
+    roomDemoStates = result.lights || {};
+    roomDemoHouse?.replaceStates(roomDemoStates);
+    window.dispatchEvent(new CustomEvent("twinkly-demo-clip", {detail:result.clip ?? null}));
+    roomDemoTimer = setTimeout(() => pollRoomDemoHouse(generation), 300);
+  }
+
+  window.addEventListener("twinkly-demo-targets", event => {
+    roomDemoTargets = event.detail;
+    if (context === "demos") updateRoomDemoHouse(++roomDemoGeneration);
+  });
+
   function openDialog(title, content, opener) {
     const dialog = node("dialog", "", "mixer-dialog");
     const heading = node("h2", title);
@@ -1630,6 +1672,17 @@
   window.addEventListener("lighting-page", event => {
     const previous = context;
     context = event.detail;
+    if (previous !== context && context === "demos") {
+      updateRoomDemoHouse(++roomDemoGeneration);
+      pollRoomDemoHouse(++roomDemoPoll);
+    } else if (previous === "demos" && context !== "demos") {
+      ++roomDemoGeneration;
+      ++roomDemoPoll;
+      clearTimeout(roomDemoTimer);
+      roomDemoHouse?.close();
+      roomDemoHouse = roomDemoLayout = undefined;
+      roomDemoStates = {};
+    }
     if (previous !== context) {
       feedback.textContent = "";
       if (homeDialog?.open) homeDialog.close();
