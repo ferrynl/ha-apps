@@ -1,13 +1,13 @@
-name: Home Control Center Beta
+name: Home Control Center
 slug: ha_control_center_beta
-version: "1.0.0-rc.7"
-description: Experimenteel dashboard voor opslag, back-ups, netwerkverkeer en lokale beveiligingsstatus
+version: "1.0.1"
+description: Dashboard voor opslag, back-ups, netwerkverkeer en lokale beveiligingsstatus
 url: https://github.com/ferrynl/ha-control-center
 image: ghcr.io/ferrynl/ha-control-center-{arch}
 arch:
   - amd64
   - aarch64
-stage: experimental
+stage: stable
 startup: application
 boot: manual
 ingress: true

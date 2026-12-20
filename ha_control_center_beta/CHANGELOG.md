@@ -1,3 +1,10 @@
+# 1.0.1
+
+- First stable release. Existing installations can update in place.
+- Redesigned dashboard with focused views, interactive performance history, and collector diagnostics.
+- Show modem counters and specific Home Assistant sensor errors for download and upload independently.
+- Move Migration under Settings while preserving the original page route.
+
 # 1.0.0-rc.7
 
 - Run an offline source check from Security for the Python files shipped with Control Center.
