@@ -1,3 +1,7 @@
+# 1.0.6
+
+- Collect app and IP traffic within Home Control Center and show concise OpenWrt and modem status.
+
 ## 1.0.5
 
 - Add direct Docker app traffic through the Traffic Worker and keep access to previously measured traffic.
