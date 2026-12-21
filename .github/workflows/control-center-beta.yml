@@ -29,10 +29,10 @@ jobs:
           test "$template" = 'ghcr.io/ferrynl/ha-control-center-{arch}'
           for arch in amd64 aarch64; do
             platform="$arch"
-            digest='sha256:522bbfbe4db94b91bd66b52c9d371b046047f266b61e369700aa82862c02362f'
+            digest='sha256:72fe99dc8743d4b11d2cc1a935346fa4749d842f68b609bfd94dd40e0e708778'
             if [[ "$arch" == aarch64 ]]; then
               platform=arm64
-              digest='sha256:53b0603e978e3d0c3fcf1d08a4859574a5c3311a4a9e02a4740e5950ae2fb4f2'
+              digest='sha256:cb0a68853ad5bba3d3a1ea665ba5bee49b698002ed3996399c81c1cc577d3823'
             fi
             image="${template/\{arch\}/$arch}:$version"
             docker pull --platform "linux/$platform" "$image"
@@ -50,42 +50,50 @@ jobs:
             fi
           done
 
-      - name: Verify the installed worker publishes live Docker counters
+      - name: Verify app and IP collection in the main image
         run: |
           set -euo pipefail
-          share="$RUNNER_TEMP/traffic-share"
-          install -d -m 0755 "$share"
-          docker network create cc-traffic-test
+          image="ghcr.io/ferrynl/ha-control-center-amd64:$(sed -nE 's/^version: "([^"]+)"$/\1/p' ha_control_center_beta/config.yaml)"
+          docker network create -o com.docker.network.bridge.name=br-cc-verify cc-traffic-test
           cleanup() {
-            docker rm -f cc-traffic-worker cc-traffic-http app_cc_traffic_fixture >/dev/null 2>&1 || true
+            docker rm -f cc-traffic-main cc-traffic-http app_cc_traffic_fixture >/dev/null 2>&1 || true
             docker network rm cc-traffic-test >/dev/null 2>&1 || true
+            docker volume rm cc-traffic-test >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
-          image=control-center-traffic-test:amd64
           docker run -d --name cc-traffic-http --network cc-traffic-test \
             --entrypoint python "$image" -m http.server 8080
           docker run -d --name app_cc_traffic_fixture --network cc-traffic-test \
             --label io.hass.name='Traffic fixture' --entrypoint python "$image" -c 'import time; time.sleep(120)'
-          docker run -d --name cc-traffic-worker --network host --cap-add NET_RAW \
-            -v /var/run/docker.sock:/var/run/docker.sock:ro -v "$share:/share" "$image"
-          snapshot="$share/control-center-app-traffic/counters.json"
+          docker run --rm --entrypoint python -v cc-traffic-test:/data "$image" -c \
+            'from pathlib import Path; Path("/data/options.json").write_text("{\"interface\":\"br-cc-verify\"}")'
+          docker run -d --name cc-traffic-main --network host --cap-add NET_RAW \
+            -e CC_EMBEDDED_TRAFFIC=1 -v cc-traffic-test:/data \
+            -v /var/run/docker.sock:/var/run/docker.sock:ro "$image"
           reading() {
-            jq -cer '.rows[] | select(.[0] == "cc_traffic_fixture")' "$snapshot"
+            docker exec --user 10001:10001 cc-traffic-main python -c \
+                'import json; from control_center.docker_traffic import snapshot; print(json.dumps(next(row for row in snapshot()["rows"] if row[0] == "cc_traffic_fixture")))'
           }
           for check in {1..20}; do
             if before=$(reading 2>/dev/null); then break; fi
             sleep 1
           done
           test -n "${before:-}"
-          docker exec app_cc_traffic_fixture python -c             'from http.client import HTTPConnection; c=HTTPConnection("cc-traffic-http",8080,timeout=5); c.request("GET","/"); r=c.getresponse(); assert r.status==200; r.read()'
+          docker exec app_cc_traffic_fixture python -c \
+            'from http.client import HTTPConnection; c=HTTPConnection("cc-traffic-http",8080,timeout=5); c.request("GET","/"); r=c.getresponse(); assert r.status==200; r.read()'
+          docker exec --user 10001:10001 cc-traffic-main python -c \
+            'from datetime import date; from control_center.peer_traffic_worker import report_peers; assert report_peers(date.today(),"day")["collector_active"]'
+          peer="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' cc-traffic-http)"
+          docker exec cc-traffic-main python -c \
+            'import sys; from http.client import HTTPConnection; c=HTTPConnection(sys.argv[1],8080,timeout=5); c.request("GET","/"); r=c.getresponse(); assert r.status==200; r.read()' "$peer"
           for check in {1..40}; do
             after=$(reading)
-            if jq -e --argjson before "$before" '.[2] > $before[2] and .[3] > $before[3] and .[4] == $before[4]' <<<"$after" >/dev/null; then
-              docker run --rm --user 10001:10001 --network none -v "$share:/share:ro" \
-                --entrypoint python "$image" -c 'from control_center.docker_traffic import snapshot; assert any(row[0] == "cc_traffic_fixture" for row in snapshot()["rows"])'
+            if jq -e --argjson before "$before" '.[2] > $before[2] and .[3] > $before[3] and .[4] == $before[4]' <<<"$after" >/dev/null &&
+               docker exec --user 10001:10001 cc-traffic-main python -c \
+                 'import sys; from datetime import date; from control_center.peer_traffic_worker import report_peers; assert any(row["source"] == sys.argv[1] and row["rx"] > 0 and row["tx"] > 0 for row in report_peers(date.today(),"day")["rows"])' "$peer"; then
               exit 0
             fi
             sleep 1
           done
-          docker logs cc-traffic-worker
+          docker logs cc-traffic-main
           exit 1
