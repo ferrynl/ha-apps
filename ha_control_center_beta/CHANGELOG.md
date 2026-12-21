@@ -1,3 +1,7 @@
+## 1.0.5
+
+- Add direct Docker app traffic through the Traffic Worker and keep access to previously measured traffic.
+
 # 1.0.4
 
 - Collect live traffic by app, server IP address and OpenWrt device.
