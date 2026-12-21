@@ -1,3 +1,8 @@
+# 1.0.7
+
+- Show OpenWrt request stages, error codes, and recovery in the Home Assistant app log.
+- Label saved WAN measurements when the router is unavailable.
+
 # 1.0.6
 
 - Collect app and IP traffic within Home Control Center and show concise OpenWrt and modem status.
