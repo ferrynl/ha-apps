@@ -1,6 +1,6 @@
 name: Control Center SMART Worker
 slug: control_center_smart_worker
-version: "1.0.3"
+version: "1.0.4"
 description: Collect local disk health measurements for Home Control Center
 url: https://github.com/ferrynl/ha-control-center
 image: ghcr.io/ferrynl/ha-control-center-smart-worker-{arch}
