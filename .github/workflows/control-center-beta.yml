@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'ha_control_center_beta/**'
+      - 'control_center_traffic_worker/**'
       - '.github/workflows/control-center-beta.yml'
   workflow_dispatch:
 permissions:
@@ -28,10 +29,10 @@ jobs:
           test "$template" = 'ghcr.io/ferrynl/ha-control-center-{arch}'
           for arch in amd64 aarch64; do
             platform="$arch"
-            digest='sha256:fe580cbe7942bf8f5aab860587ab6f7db2eae49ee1d82368062d4be49a816725'
+            digest='sha256:b642934010e6a62db5b7e90d459eb32f10693bc0dcb700db4e94008cc2f96da0'
             if [[ "$arch" == aarch64 ]]; then
               platform=arm64
-              digest='sha256:3238033d6a87ade9ac43f60849f19e3cc95de44412b98f4c1d90c5c5ede1cb92'
+              digest='sha256:a5fdcfe9f8f396afe34a7739018fe939bee44be8433c14d2b7112164789d345b'
             fi
             image="${template/\{arch\}/$arch}:$version"
             docker pull --platform "linux/$platform" "$image"
@@ -41,4 +42,10 @@ jobs:
             test "$(docker image inspect --format '{{index .Config.Labels "io.hass.type"}}' "$image")" = app
             docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" \
               | grep -Fx "${image%:*}@$digest"
+            docker build --platform "linux/$platform" --build-arg "BUILD_FROM=$image" \
+              -t "control-center-traffic-test:$arch" control_center_traffic_worker
+            if [[ "$arch" == amd64 ]]; then
+              docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+                "control-center-traffic-test:$arch" --help
+            fi
           done

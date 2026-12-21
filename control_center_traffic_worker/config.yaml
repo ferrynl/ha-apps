@@ -1,0 +1,22 @@
+name: Control Center Traffic Worker
+slug: control_center_traffic_worker
+version: "1.0.4"
+description: Collect live traffic totals by IP address for Home Control Center
+url: https://github.com/ferrynl/ha-control-center
+arch:
+  - amd64
+  - aarch64
+stage: experimental
+startup: application
+boot: manual
+init: false
+host_network: true
+privileged:
+  - NET_RAW
+map:
+  - type: share
+    read_only: false
+options:
+  interface: auto
+schema:
+  interface: str
