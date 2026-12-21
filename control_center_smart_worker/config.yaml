@@ -1,0 +1,19 @@
+name: Control Center SMART Worker
+slug: control_center_smart_worker
+version: "1.0.4"
+description: Collect local disk health measurements for Home Control Center
+url: https://github.com/ferrynl/ha-control-center
+image: ghcr.io/ferrynl/ha-control-center-smart-worker-{arch}
+arch:
+  - amd64
+  - aarch64
+stage: experimental
+startup: application
+boot: manual
+init: false
+full_access: true
+map:
+  - type: share
+    read_only: false
+options: {}
+schema: {}

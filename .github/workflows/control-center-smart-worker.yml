@@ -1,0 +1,43 @@
+name: Verify Control Center storage worker listings
+on:
+  pull_request:
+    paths:
+      - 'control_center_smart_worker/**'
+      - 'control_center_database_worker/**'
+      - '.github/workflows/control-center-smart-worker.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      matrix:
+        companion: [smart, database]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the published native images
+        env:
+          COMPANION: ${{ matrix.companion }}
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
+        run: |
+          set -euo pipefail
+          mkdir -p "$DOCKER_CONFIG"
+          config="control_center_${COMPANION}_worker/config.yaml"
+          version="$(sed -nE 's/^version: "([^"]+)"$/\1/p' "$config")"
+          template="$(sed -n 's/^image: //p' "$config")"
+          test -n "$version"
+          test "$template" = "ghcr.io/ferrynl/ha-control-center-$COMPANION-worker-{arch}"
+          for arch in amd64 aarch64; do
+            platform="$arch"
+            if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
+            image="${template/\{arch\}/$arch}:$version"
+            docker pull --platform "linux/$platform" "$image"
+            test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
+            test "$(docker image inspect --format '{{index .Config.Labels "io.hass.arch"}}' "$image")" = "$arch"
+            test "$(docker image inspect --format '{{index .Config.Labels "io.hass.version"}}' "$image")" = "$version"
+            test "$(docker image inspect --format '{{index .Config.Labels "io.hass.type"}}' "$image")" = app
+          done
