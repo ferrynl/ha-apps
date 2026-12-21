@@ -1,3 +1,9 @@
+# 1.0.4
+
+- Collect live traffic by app, server IP address and OpenWrt device.
+- Restore access to available imported traffic per app, IP address and device after the HA Bandwidth cutover.
+- Add support for optional SMART and Database Worker apps.
+
 # 1.0.2
 
 - Add a NextDNS setting to skip direct IPv6 probes on IPv4-only networks. Disabled probes are excluded from the NextDNS status.
