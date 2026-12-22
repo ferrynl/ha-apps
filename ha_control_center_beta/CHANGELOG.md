@@ -1,3 +1,10 @@
+# 1.0.8
+
+- Restore on-demand public IP information lookup and cached results in native and imported reports, including LAN names from OpenWrt host hints.
+- Combine validated imported history with native traffic across day, week, month and year reports without double counting overlapping samples. Keep the original validated backup unchanged.
+- Restore direct Docker-interface app traffic deltas instead of Supervisor counters; retain previous unverified app data separately.
+- Add migration and traffic regression tests covering source identity, IPinfo persistence and history continuity.
+
 # 1.0.7
 
 - Show OpenWrt request stages, error codes, and recovery in the Home Assistant app log.
