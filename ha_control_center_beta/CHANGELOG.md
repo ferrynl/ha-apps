@@ -1,3 +1,9 @@
+# 1.0.9
+
+- Restore one automatic app traffic timeline across imported records, previous app measurements and new Docker measurements for day, week, month and year.
+- Keep original stores unchanged and exclude duplicate app/hour records. Earlier estimates remain explicitly identified as unverified.
+- Keep the former OpenWrt WAN view accessible from Server without combining unlike traffic scopes.
+
 # 1.0.8
 
 - Restore on-demand public IP information lookup and cached results in native and imported reports, including LAN names from OpenWrt host hints.
