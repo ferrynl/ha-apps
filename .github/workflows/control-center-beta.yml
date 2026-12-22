@@ -29,10 +29,10 @@ jobs:
           test "$template" = 'ghcr.io/ferrynl/ha-control-center-{arch}'
           for arch in amd64 aarch64; do
             platform="$arch"
-            digest='sha256:11db72be7945ba2165c4d27aedb942d8789cdf98a0f17f11b7243a2eb4939ad6'
+            digest='sha256:7e943ba6628834724de9bf6a7bca664c5fc7ab16e8ec079c1836a76f2bead1ea'
             if [[ "$arch" == aarch64 ]]; then
               platform=arm64
-              digest='sha256:db9332ca855b63bd5ce74e2ce924076f5100b74db000bd94246fe544d21f61f2'
+              digest='sha256:6f551ff85ad8fe0c95af6c755c7d2a0508fb4f146bfbfaee839a57760d25151f'
             fi
             image="${template/\{arch\}/$arch}:$version"
             docker pull --platform "linux/$platform" "$image"
@@ -131,4 +131,44 @@ jobs:
                   assert result["app_history_sources"]["previous_app"]["rx"] == 200, result
                   assert result["app_history_sources"]["native"]["rx"] == 300, result
               assert before == [path.read_bytes() for path in (imported, previous, native)]
+          PY
+
+      - name: Verify the shipped server cutover and backup upload regression
+        run: |
+          set -euo pipefail
+          image="ghcr.io/ferrynl/ha-control-center-amd64:$(sed -nE 's/^version: "([^"]+)"$/\1/p' ha_control_center_beta/config.yaml)"
+          docker run --rm -i --network none --cap-drop ALL --security-opt no-new-privileges \
+            --entrypoint python "$image" - <<'PY'
+          from datetime import date
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          from contextlib import closing
+          import sqlite3
+          from control_center.native_traffic import NativeTrafficHistory
+          from control_center.bandwidth_report import report
+          with TemporaryDirectory() as work:
+              imported, host, peer = (Path(work) / name for name in ("import", "host", "peer"))
+              def seed(path, kind, rows):
+                  with closing(sqlite3.connect(path)) as db, db:
+                      NativeTrafficHistory(path, kind).prepare(db)
+                      db.executemany("INSERT INTO bandwidth_traffic VALUES (?, ?, ?, ?, ?, ?)", rows)
+              seed(imported, "host", [("2026-12-22T00", "host", "eth0", "Server", 2, 1)])
+              seed(host, "host", [("2026-12-22T12", "host", "eth0", "Server", 30, 2),
+                                  ("2026-12-22T13", "host", "eth0", "Server", 120, 20)])
+              seed(peer, "peer", [("2026-12-22T00", "peer", "8.8.8.8", "IP", 100, 100),
+                                  ("2026-12-22T05", "peer", "8.8.8.8", "Backup", 10, 2680000000),
+                                  ("2026-12-22T05", "peer", "1.1.1.1", "IP", 20, 3),
+                                  ("2026-12-22T12", "peer", "8.8.8.8", "IP", 600, 50),
+                                  ("2026-12-22T13", "peer", "8.8.8.8", "IP", 100, 10)])
+              before = [path.read_bytes() for path in (imported, host, peer)]
+              overlays = [(host, "host"), (peer, "peer_host"), (peer, "peer")]
+              for period in ("day", "week", "month", "year"):
+                  result = report(imported, date(2026, 12, 22), period, "host", overlays=overlays)
+                  assert result["status"] == "reported", result
+                  assert result["estimated_host_hours"] == 2, result
+                  assert sum(row["rx"] for row in result["buckets"]) == 752, result
+                  assert sum(row["tx"] for row in result["buckets"]) == 2680000074, result
+                  compare = report(imported, date(2026, 12, 22), period, "compare", overlays=overlays)
+                  assert compare["buckets"] == result["buckets"], compare
+              assert before == [path.read_bytes() for path in (imported, host, peer)]
           PY
