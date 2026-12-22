@@ -1,3 +1,10 @@
+# 1.0.10
+
+- Recover missing server hours from locally observed IP traffic, explicitly labelled as estimates, without double counting imported or direct interface measurements.
+- Remove the data-origin selector; Home and Bandwidth use one automatic report.
+- Show server traffic separately from incomplete per-app data; add Docker diagnostics and retry compatible non-streaming stats requests.
+- Preserve all historical stores and verify cutover, backup upload spikes and totals across all four periods.
+
 # 1.0.9
 
 - Restore one automatic app traffic timeline across imported records, previous app measurements and new Docker measurements for day, week, month and year.
