@@ -3,12 +3,42 @@ on:
   pull_request:
     paths:
       - 'ha_control_center_beta/**'
+      - 'ha_control_center_zyxel_beta/**'
       - 'control_center_traffic_worker/**'
       - '.github/workflows/control-center-beta.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  verify-zyxel-beta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the public Zyxel beta images
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
+        run: |
+          set -euo pipefail
+          mkdir -p "$DOCKER_CONFIG"
+          config=ha_control_center_zyxel_beta/config.yaml
+          version="$(sed -nE 's/^version: "([^"]+)"$/\1/p' "$config")"
+          template="$(sed -n 's/^image: //p' "$config")"
+          test "$template" = 'ghcr.io/ferrynl/ha-control-center-{arch}'
+          for arch in amd64 aarch64; do
+            platform="$arch"
+            if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
+            image="${template/\{arch\}/$arch}:$version"
+            docker buildx imagetools inspect "$image" --format '{{json .Image}}' |
+              jq -e --arg platform "$platform" --arg arch "$arch" --arg version "$version" '
+                .architecture == $platform
+                and .config.Labels["io.hass.arch"] == $arch
+                and .config.Labels["io.hass.version"] == $version
+                and .config.Labels["io.hass.type"] == "app"'
+          done
+
   verify-images:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
