@@ -1,3 +1,8 @@
+# 1.0.11-beta.2
+
+- Restore access to Supervisor inventory and backups and read shared collector snapshots.
+- Include measured modem traffic in period comparisons.
+
 # 1.0.11-beta.1
 
 - Test a direct Zyxel connection before saving and display WAN counters per interface.
