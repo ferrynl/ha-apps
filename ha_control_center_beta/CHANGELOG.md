@@ -1,3 +1,9 @@
+# 1.0.11
+
+- Read supported Zyxel WAN counters directly, with a connection test and optional certificate fingerprint.
+- Record modem traffic per WAN interface and include it in period comparisons.
+- Improve modem sensor diagnostics and flag incomplete Semgrep reports.
+
 # 1.0.10
 
 - Recover missing server hours from locally observed IP traffic, explicitly labelled as estimates, without double counting imported or direct interface measurements.
