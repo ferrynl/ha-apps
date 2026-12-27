@@ -1,3 +1,7 @@
+# 1.0.11-beta.3
+
+- Require the Semgrep source review in publication checks and clearly flag incomplete imported Semgrep reports.
+
 # 1.0.11-beta.2
 
 - Restore access to Supervisor inventory and backups and read shared collector snapshots.

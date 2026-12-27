@@ -1,6 +1,6 @@
 name: Home Control Center (Zyxel Beta)
 slug: ha_control_center_zyxel_beta
-version: "1.0.11-beta.2"
+version: "1.0.11-beta.3"
 description: Test directe Zyxel WAN-metingen vanuit Home Assistant.
 url: https://github.com/ferrynl/ha-control-center
 image: ghcr.io/ferrynl/ha-control-center-{arch}
