@@ -11,7 +11,7 @@ Voeg één keer [deze repository](https://github.com/ferrynl/ha-apps) toe aan de
 | Christmas Control Center | [Stabiele app](twinkly/DOCS.md) voor dagelijks gebruik. |
 | Christmas Control Center Beta | Apart testkanaal voor de komende 2.x-verbeteringen, met eigen instellingen. |
 | Home Invest | [Handleiding](portfolio/DOCS.md) |
-| Wealthfolio | [Zelfstandige portefeuilletracker](wealthfolio/DOCS.md) |
+| Wealthfolio | [Zelfstandige portefeuilletracker](wealthfolio/DOCS.md) · [Offline configuratiegenerator (NL/EN)](tools/wealthfolio-configurator/README.md) |
 | Home Control Center | [Stabiele uitgave](ha_control_center_beta/DOCS.md) |
 | Home Control Center (Zyxel Beta) | [Aparte testapp voor directe Zyxel-metingen](ha_control_center_zyxel_beta/DOCS.md) |
 | HA-Bandwidth | [Handleiding](ha_bandwidth/DOCS.md) |
