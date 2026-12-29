@@ -22,7 +22,7 @@ options() {
     sudo chmod 600 "$data/options.json"
 }
 must_refuse() {
-    if timeout 30 docker run --rm --name "$name" -v "$data:/data" "$image"; then
+    if timeout 30 docker run --init --rm --name "$name" -v "$data:/data" "$image"; then
         echo "Expected startup to fail" >&2
         exit 1
     else
@@ -40,7 +40,7 @@ must_refuse
 options "$password" '' "$origin"
 
 start() {
-    docker run -d --name "$name" -p 127.0.0.1:18088:8088 -v "$data:/data" "$image"
+    docker run --init -d --name "$name" -p 127.0.0.1:18088:8088 -v "$data:/data" "$image"
     for _ in {1..90}; do
         if curl -fsS "$origin/api/v1/readyz" >/dev/null 2>&1; then return; fi
         if [[ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]]; then
@@ -66,7 +66,7 @@ cookies="$(mktemp)"
 trap 'rm -f "$cookies"; cleanup' EXIT
 start
 login
-[[ "$(docker exec "$name" sh -c 'awk "/^Uid:/{print \$2}" /proc/1/status')" == 1000 ]]
+docker top "$name" -eo uid,args | awk '$1 == 1000 && $2 == "/usr/local/bin/wealthfolio-server" { found=1 } END { exit !found }'
 sudo test -s "$data/wealthfolio/master.key"
 [[ "$(sudo stat -c '%a:%u' "$data/wealthfolio/master.key")" == 600:1000 ]]
 key_before="$(sudo sha256sum "$data/wealthfolio/master.key")"
@@ -74,8 +74,8 @@ account_id="$(curl -fsS -b "$cookies" -H "Origin: $origin" -H 'Content-Type: app
     --data '{"name":"HA smoke account","accountType":"SECURITIES","currency":"USD","isDefault":false,"isActive":true,"trackingMode":"TRANSACTIONS"}' \
     "$origin/api/v1/accounts" | jq -er '.id')"
 
-# Stop gracefully and recreate the container with its original mount.
-docker stop -t 30 "$name"
+# Match Supervisor's init: true; verify SIGTERM completes without forced kill.
+docker stop -t 60 "$name"
 [[ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" != 137 ]]
 docker rm "$name"
 # Verify the alternative hash-only configuration with the same password.
@@ -86,9 +86,9 @@ login
 [[ "$(sudo sha256sum "$data/wealthfolio/master.key")" == "$key_before" ]]
 curl -fsS -b "$cookies" "$origin/api/v1/accounts" |
     jq -e --arg id "$account_id" 'any(.[]; .id == $id and .name == "HA smoke account")'
-docker stop -t 30 "$name"
+docker stop -t 60 "$name"
 docker rm "$name"
 # A missing key after state has been created must fail closed.
 sudo rm "$data/wealthfolio/master.key"
 must_refuse
-echo "PASS: authentication, HTTP UI/API, UID, persistent account/key, graceful restart and fail-closed startup."
+echo "PASS: authentication, HTTP UI/API, UID, persistent account/key, signal-driven restart and fail-closed startup."
