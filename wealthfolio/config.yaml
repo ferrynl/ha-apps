@@ -21,10 +21,6 @@ ports:
   8088/tcp: null
 ports_description:
   8088/tcp: Wealthfolio webinterface (gebruik bij voorkeur alleen via een vertrouwde LAN-verbinding of HTTPS-proxy)
-map:
-  - type: addon_config
-    read_only: false
-    path: /data
 options:
   secret_key: ""
   auth_password_hash: ""
