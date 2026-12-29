@@ -57,12 +57,13 @@ jobs:
     env:
       ARCH: ${{ matrix.arch }}
       PLATFORM: ${{ matrix.platform }}
-      DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Validate metadata and test published native worker
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
         shell: bash
         run: |
           set -euo pipefail
@@ -82,6 +83,8 @@ jobs:
               print("WORKER_IMAGE=" + config["image"].replace("{arch}", os.environ["ARCH"]) + ":" + config["version"], file=out)
           PY
       - name: Verify native image and read-only database collection
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
         shell: bash
         run: |
           set -euo pipefail
