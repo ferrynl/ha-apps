@@ -66,7 +66,7 @@ cookies="$(mktemp)"
 trap 'rm -f "$cookies"; cleanup' EXIT
 start
 login
-docker top "$name" -eo uid,args | awk '$1 == 1000 && $2 == "/usr/local/bin/wealthfolio-server" { found=1 } END { exit !found }'
+docker top "$name" -eo pid,uid,args | awk '$2 == 1000 && $3 == "/usr/local/bin/wealthfolio-server" { found=1 } END { exit !found }'
 sudo test -s "$data/wealthfolio/master.key"
 [[ "$(sudo stat -c '%a:%u' "$data/wealthfolio/master.key")" == 600:1000 ]]
 key_before="$(sudo sha256sum "$data/wealthfolio/master.key")"
