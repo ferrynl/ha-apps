@@ -1,5 +1,4 @@
 name: Build Wealthfolio Home Assistant add-on
-
 on:
   push:
     branches: [main]
@@ -14,7 +13,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: wealthfolio-addon-${{ github.ref }}
@@ -22,56 +20,133 @@ concurrency:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.metadata.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - name: Validate add-on metadata
+      - name: Validate metadata and version pin
+        id: metadata
         run: |
           python - <<'PY'
-          import pathlib
-          import yaml
-
-          config = yaml.safe_load(pathlib.Path("wealthfolio/config.yaml").read_text())
-          required = {
-              "name": "Wealthfolio",
-              "slug": "wealthfolio",
-              "version": "3.14.1",
-              "image": "ghcr.io/ferrynl/wealthfolio-addon",
-          }
-          for key, value in required.items():
-              assert config.get(key) == value, (key, config.get(key), value)
+          import os, pathlib, re, yaml
+          folder = pathlib.Path("wealthfolio")
+          config = yaml.safe_load((folder / "config.yaml").read_text())
+          version = config["version"]
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+          assert config["slug"] == "wealthfolio"
+          assert config["name"] == "Wealthfolio"
+          assert config["image"] == "ghcr.io/ferrynl/wealthfolio-addon"
           assert set(config["arch"]) == {"amd64", "aarch64"}
-          assert set(config["schema"]) == {
-              "secret_key", "auth_password_hash", "cors_allow_origins"
-          }
-          print("Wealthfolio add-on metadata is valid.")
+          assert set(config["options"]) == set(config["schema"]) == {"password", "auth_password_hash", "cors_allow_origins"}
+          assert config["ports"]["8088/tcp"] is None
+          assert config["webui"] == "http://[HOST]:[PORT:8088]"
+          assert not config["ingress"] and config["apparmor"]
+          assert not any(config.get(k) for k in ("privileged", "full_access", "docker_api", "host_network", "hassio_api", "homeassistant_api"))
+          assert f"FROM wealthfolio/wealthfolio:{version}\n" in (folder / "Dockerfile").read_text()
+          assert f'io.hass.version="{version}"' in (folder / "Dockerfile").read_text()
+          assert (folder / "LICENSE").is_file()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"version={version}", file=out)
           PY
-      - name: Validate shell script
+      - name: Check shell scripts
         run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck
-          shellcheck wealthfolio/run.sh
+          shellcheck wealthfolio/run.sh wealthfolio/smoke-test.sh
+          sh -n wealthfolio/run.sh
+          bash -n wealthfolio/smoke-test.sh
 
-  build:
+  build-test-scan:
     needs: validate
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            architecture: amd64
+          - runner: ubuntu-24.04-arm
+            architecture: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    env:
+      IMAGE: ghcr.io/ferrynl/wealthfolio-addon
+      VERSION: ${{ needs.validate.outputs.version }}
+      ARCH: ${{ matrix.architecture }}
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
+      - name: Build native Docker image
+        run: |
+          docker build --pull --tag "$IMAGE:test-$ARCH" wealthfolio
+          test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE:test-$ARCH")" = "$ARCH"
+      - name: Smoke test authentication and persistence
+        run: bash wealthfolio/smoke-test.sh "$IMAGE:test-$ARCH"
+      - name: Generate software bill of materials
+        uses: anchore/sbom-action@57aae528053a48a3f6235f2d9461b05fbcb7366d # v0.23.1
+        with:
+          image: ${{ env.IMAGE }}:test-${{ matrix.architecture }}
+          artifact-name: wealthfolio-${{ matrix.architecture }}.spdx.json
+      - name: Scan image for vulnerabilities
+        id: scan
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          image: ${{ env.IMAGE }}:test-${{ matrix.architecture }}
+          output-format: json
+          severity-cutoff: high
+          fail-build: true
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.scan.outputs.json != ''
+        with:
+          name: wealthfolio-${{ matrix.architecture }}-vulnerability-report
+          path: ${{ steps.scan.outputs.json }}
+      - name: Export the exact tested image (main only)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: docker save "$IMAGE:test-$ARCH" | gzip > "wealthfolio-$ARCH.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: wealthfolio-image-${{ matrix.architecture }}
+          path: wealthfolio-${{ matrix.architecture }}.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: [validate, build-test-scan]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/ferrynl/wealthfolio-addon
+      VERSION: ${{ needs.validate.outputs.version }}
+    steps:
       - uses: docker/setup-buildx-action@v3
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+      - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and publish multi-architecture image
-        uses: docker/build-push-action@v6
+      - uses: actions/download-artifact@v4
         with:
-          context: ./wealthfolio
-          platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: ghcr.io/ferrynl/wealthfolio-addon:3.14.1
-          build-args: |
-            UPSTREAM_IMAGE=wealthfolio/wealthfolio:3.14.1
+          pattern: wealthfolio-image-*
+          merge-multiple: true
+      - name: Load and push the verified native images
+        run: |
+          for arch in amd64 arm64; do
+            docker load -i "wealthfolio-$arch.tar.gz"
+            test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE:test-$arch")" = "$arch"
+            staging="$IMAGE:ci-$GITHUB_SHA-$arch"
+            docker tag "$IMAGE:test-$arch" "$staging"
+            docker push "$staging"
+          done
+      - name: Publish multi-architecture manifest after both security gates
+        run: |
+          docker buildx imagetools create -t "$IMAGE:$VERSION" \
+            "$IMAGE:ci-$GITHUB_SHA-amd64" "$IMAGE:ci-$GITHUB_SHA-arm64"
+      - name: Verify the actual public image and both architectures
+        run: |
+          docker logout ghcr.io
+          docker buildx imagetools inspect --raw "$IMAGE:$VERSION" | jq -e '
+            [.manifests[] | select(.platform.os == "linux") | .platform.architecture] | unique == ["amd64","arm64"]'
+          docker pull --platform linux/amd64 "$IMAGE:$VERSION"
+          docker pull --platform linux/arm64 "$IMAGE:$VERSION"
