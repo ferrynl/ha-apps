@@ -1,0 +1,71 @@
+name: Verify Wealthfolio configuration generator
+on:
+  pull_request:
+    paths:
+      - 'tools/wealthfolio-configurator/**'
+      - '.github/workflows/wealthfolio-configurator.yml'
+      - 'README.md'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/wealthfolio-configurator/**'
+      - '.github/workflows/wealthfolio-configurator.yml'
+      - 'README.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-tool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: tools/wealthfolio-configurator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high
+      - run: npm run check
+      - run: npm test
+      - run: npx --no-install playwright install --with-deps chromium --only-shell
+      - run: node browser-test.cjs
+  upstream-login:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            architecture: amd64
+          - runner: ubuntu-24.04-arm
+            architecture: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tools/wealthfolio-configurator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Test generated PHC against published native Wealthfolio
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
+          ARCH: ${{ matrix.architecture }}
+          IMAGE: ghcr.io/ferrynl/wealthfolio-addon:3.14.1@sha256:ddbf1a954aea00e91731b305577a464a8f24885ce6091b9c36df35a7650f4895
+        run: |
+          set -euo pipefail
+          mkdir -p "$DOCKER_CONFIG"
+          docker pull --platform "linux/$ARCH" "$IMAGE"
+          test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE")" = "$ARCH"
+          bash integration-test.sh "$IMAGE"

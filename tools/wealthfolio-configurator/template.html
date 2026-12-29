@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="__CSP__">
+<meta name="referrer" content="no-referrer">
+<title>Wealthfolio Configuration Generator</title>
+<style>
+:root{color-scheme:light dark;--bg:#edf3f0;--card:#fff;--ink:#172d25;--muted:#52665e;--line:#cbd9d1;--accent:#116b4d;--soft:#e6f4eb;--danger:#a52727}
+@media(prefers-color-scheme:dark){:root{--bg:#101c17;--card:#192a22;--ink:#f0f9f4;--muted:#b2c7ba;--line:#3a5143;--accent:#79dfa9;--soft:#213c2e;--danger:#ffadad}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:32px 18px 48px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px}.brand{display:flex;align-items:center;gap:12px}.logo{background:#116b4d;color:white;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;font-size:23px;font-weight:800}h1{font-size:clamp(23px,3vw,34px);line-height:1.15;margin:0}p{margin:6px 0 16px}.sub{color:var(--muted);font-size:14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px;min-width:0}h2{font-size:19px;margin:0 0 14px}label,legend{font-weight:650}fieldset{border:0;padding:0;margin:0 0 16px}fieldset label{display:flex;gap:8px;align-items:center;margin:8px 0;font-weight:500}input:not([type=radio]),select,textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px 12px;color:var(--ink);background:var(--card);font:inherit}input[type=range]{accent-color:var(--accent);padding:0!important}textarea{resize:vertical;min-height:84px;font:13px/1.4 ui-monospace,monospace;overflow-wrap:anywhere}button{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 14px;border-radius:9px;font:600 14px system-ui;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}.primary{background:#116b4d;color:white;border-color:#116b4d}.line{display:flex;gap:8px;align-items:center;margin:8px 0 14px}.line>*:first-child{flex:1;min-width:0}.fields{display:grid;gap:12px}.fields label{display:block;font:600 13px ui-monospace,monospace;margin-bottom:5px}.notice{background:var(--soft);border-radius:10px;padding:12px;margin:12px 0;color:var(--ink);font-size:14px}.error{color:var(--danger)}.status{min-height:24px;font-size:14px}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.wide{width:100%}footer{margin-top:20px;color:var(--muted);font-size:13px}a{color:var(--accent)}[hidden]{display:none!important}:focus-visible{outline:3px solid var(--accent);outline-offset:3px}@media(max-width:720px){.grid{grid-template-columns:1fr}.panel{padding:18px}header{align-items:flex-start}}
+</style>
+</head>
+<body><main>
+<header><div class="brand"><div class="logo" aria-hidden="true">W</div><div><h1 data-i="title">Wealthfolio configuratie</h1><div class="sub" data-i="subtitle">Home Assistant · 3.14.1 · lokale generator</div></div></div><div><label class="sub" for="language" data-i="language">Taal</label><select id="language"><option value="nl">NL</option><option value="en">EN</option></select></div></header>
+<div class="grid">
+<section class="panel"><h2 data-i="settings">1. Instellingen</h2>
+<fieldset><legend data-i="method">Authenticatie</legend><label><input type="radio" name="mode" value="hash" checked><span data-i="hashMode">Argon2id-hash (aanbevolen)</span></label><label><input type="radio" name="mode" value="password"><span data-i="plainMode">Leesbaar wachtwoord</span></label></fieldset>
+<label for="pw" data-i="password">Wachtwoord</label><div class="line"><input id="pw" type="password" maxlength="512" autocomplete="new-password" spellcheck="false"><button id="show" data-i="show">Tonen</button></div>
+<label for="length"><span data-i="length">Lengte generator</span>: <output id="lengthValue">32</output></label><input type="range" id="length" min="16" max="64" value="32">
+<div class="actions"><button id="random" data-i="random">Nieuw wachtwoord</button><button id="copyPw" data-i="copyPw">Kopieer wachtwoord</button></div>
+<p class="sub" data-i="passwordHint">Bewaar je wachtwoord in je wachtwoordmanager. Minimaal 12 tekens.</p>
+<label for="origins" data-i="origins">Toegestane browseradressen</label><textarea id="origins" placeholder="http://homeassistant.local:8088"></textarea><p class="sub" data-i="originHint">Vul het werkelijke Wealthfolio-adres in. Meerdere HTTP(S)-origins: kommagescheiden, zonder pad of wildcard. De hostpoort is niet standaard ingeschakeld.</p>
+<div class="notice" id="plainWarning" hidden data-i="plainWarning">Let op: de YAML bevat je leesbare wachtwoord. Bewaar dit bestand niet onbeveiligd.</div>
+<button class="primary wide" id="generate" data-i="generate">Maak configuratie</button><p class="status" id="status" role="status" aria-live="polite"></p>
+</section>
+<section class="panel"><h2 data-i="result">2. Home Assistant waarden</h2><p class="sub" data-i="instructions">Kopieer de waarden naar Configuratie, of plak de YAML via Bewerken in YAML. Laat het ongebruikte wachtwoordveld leeg.</p>
+<div class="fields">
+<div><label for="outPassword">password</label><div class="line"><input id="outPassword" type="password" readonly><button data-copy="outPassword" data-i="copy" disabled>Kopieer</button></div></div>
+<div><label for="outHash">auth_password_hash</label><div class="line"><input id="outHash" readonly spellcheck="false"><button data-copy="outHash" data-i="copy" disabled>Kopieer</button></div></div>
+<div><label for="outOrigins">cors_allow_origins</label><div class="line"><input id="outOrigins" readonly spellcheck="false"><button data-copy="outOrigins" data-i="copy" disabled>Kopieer</button></div></div>
+</div>
+<label for="yaml" data-i="yaml">YAML-configuratie</label><textarea id="yaml" readonly spellcheck="false" rows="5"></textarea>
+<div class="actions"><button id="copyYaml" data-i="copyYaml" disabled>Kopieer YAML</button><button id="download" data-i="download" disabled>Download YAML</button><button id="showYaml" data-i="showYaml" hidden>Toon YAML</button></div>
+<div class="notice" data-i="privacy">Alles blijft in dit browservenster. Geen externe verbindingen, analytics of automatische opslag. De hash gebruikt een willekeurige salt, 64 MiB geheugen en drie iteraties.</div>
+<button id="clear" data-i="clear">Wis alle gegevens</button>
+</section></div>
+<footer data-i="footer">Wealthfolio HA community-tool · Hash-wasm 4.13.0 (MIT) · Open het bestand lokaal; geen installatie vereist.</footer>
+</main>
+<script>__LIB__</script>
+<script>__CORE__</script>
+<script>__APP__</script>
+<!-- __LICENSE__ -->
+</body></html>
