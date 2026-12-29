@@ -41,3 +41,68 @@ jobs:
             test "$(docker image inspect --format '{{index .Config.Labels "io.hass.version"}}' "$image")" = "$version"
             test "$(docker image inspect --format '{{index .Config.Labels "io.hass.type"}}' "$image")" = app
           done
+  verify-mapping:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+            platform: amd64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            platform: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    env:
+      ARCH: ${{ matrix.arch }}
+      PLATFORM: ${{ matrix.platform }}
+      DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate metadata and test published native worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$DOCKER_CONFIG"
+          python - <<'PY'
+          import yaml, os
+          from pathlib import Path
+          config = yaml.safe_load(Path("control_center_database_worker/config.yaml").read_text())
+          assert config["map"] == [
+              {"type": "all_app_configs", "path": "/addon_configs", "read_only": True},
+              {"type": "share", "read_only": False},
+          ]
+          assert set(config["arch"]) == {"amd64", "aarch64"}
+          assert not any(config.get(k) for k in ("privileged", "full_access", "docker_api", "host_network"))
+          assert config["image"] == "ghcr.io/ferrynl/ha-control-center-database-worker-{arch}"
+          with open(os.environ["GITHUB_ENV"], "a") as out:
+              print("WORKER_IMAGE=" + config["image"].replace("{arch}", os.environ["ARCH"]) + ":" + config["version"], file=out)
+          PY
+      - name: Verify native image and read-only database collection
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull --platform "linux/$PLATFORM" "$WORKER_IMAGE"
+          test "$(docker image inspect --format '{{.Architecture}}' "$WORKER_IMAGE")" = "$PLATFORM"
+          test "$(docker image inspect --format '{{json .Config.Cmd}}' "$WORKER_IMAGE")" = '["--root","/addon_configs","--output","/share/control-center-database/database.json"]'
+          work="$(mktemp -d)"
+          trap 'sudo rm -rf "$work"' EXIT
+          mkdir -p "$work/config/app_fixture" "$work/share"
+          chmod 0777 "$work/share"
+          printf abc > "$work/config/app_fixture/test.db"
+          printf de > "$work/config/app_fixture/test.db-wal"
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,src=$work/config,dst=/addon_configs,readonly" \
+            --mount "type=bind,src=$work/share,dst=/share" \
+            "$WORKER_IMAGE" --once --root /addon_configs --output /share/control-center-database/database.json
+          sudo python3 - "$work/share/control-center-database/database.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as stream:
+              data = json.load(stream)
+          assert data["apps"] == [{"slug": "app_fixture", "database_bytes": 5, "database_scope": "sqlite_candidates"}], data
+          PY
+          test "$(cat "$work/config/app_fixture/test.db")" = abc
+          test "$(cat "$work/config/app_fixture/test.db-wal")" = de
