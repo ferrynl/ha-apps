@@ -1,0 +1,31 @@
+name: Wealthfolio
+version: "3.14.1"
+slug: wealthfolio
+description: >-
+  Zelf-gehoste portefeuilletracker voor beleggingen, vermogen en financiële planning.
+  Wealthfolio bewaart gegevens lokaal in Home Assistant.
+url: https://github.com/ferrynl/ha-apps/tree/main/wealthfolio
+arch:
+  - amd64
+  - aarch64
+image: ghcr.io/ferrynl/wealthfolio-addon
+startup: application
+boot: auto
+init: true
+timeout: 60
+apparmor: true
+ingress: false
+webui: "http://[HOST]:[PORT:8088]"
+watchdog: "http://[HOST]:[PORT:8088]/api/v1/healthz"
+ports:
+  8088/tcp: null
+ports_description:
+  8088/tcp: Wealthfolio webinterface (enable only on a trusted LAN or behind HTTPS)
+options:
+  password: ""
+  auth_password_hash: ""
+  cors_allow_origins: ""
+schema:
+  password: password
+  auth_password_hash: password
+  cors_allow_origins: str
