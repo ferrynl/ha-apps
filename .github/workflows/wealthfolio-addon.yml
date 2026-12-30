@@ -4,10 +4,14 @@ on:
     branches: [main]
     paths:
       - "wealthfolio/**"
+      - "release/wealthfolio/**"
+      - "scripts/wealthfolio-release/**"
       - ".github/workflows/wealthfolio-addon.yml"
   pull_request:
     paths:
       - "wealthfolio/**"
+      - "release/wealthfolio/**"
+      - "scripts/wealthfolio-release/**"
       - ".github/workflows/wealthfolio-addon.yml"
   workflow_dispatch:
 
@@ -16,47 +20,77 @@ permissions:
 
 concurrency:
   group: wealthfolio-addon-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   validate:
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.metadata.outputs.version }}
+      pending: ${{ steps.plan.outputs.pending }}
+      version: ${{ steps.plan.outputs.version }}
+      live_version: ${{ steps.plan.outputs.live_version }}
+      live_digest: ${{ steps.plan.outputs.live_digest }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Validate metadata and version pin
-        id: metadata
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reject manual changes to the live app directory
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          python - <<'PY'
-          import os, pathlib, re, yaml
-          folder = pathlib.Path("wealthfolio")
-          config = yaml.safe_load((folder / "config.yaml").read_text())
-          version = config["version"]
-          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
-          assert config["slug"] == "wealthfolio"
-          assert config["name"] == "Wealthfolio"
-          assert config["image"] == "ghcr.io/ferrynl/wealthfolio-addon"
-          assert set(config["arch"]) == {"amd64", "aarch64"}
-          assert set(config["options"]) == set(config["schema"]) == {"password", "auth_password_hash", "cors_allow_origins"}
-          assert config["ports"]["8088/tcp"] is None
-          assert config["webui"] == "http://[HOST]:[PORT:8088]"
-          assert not config["ingress"] and config["apparmor"]
-          assert not any(config.get(k) for k in ("privileged", "full_access", "docker_api", "host_network", "hassio_api", "homeassistant_api"))
-          assert f"FROM wealthfolio/wealthfolio:{version}\n" in (folder / "Dockerfile").read_text()
-          assert f'io.hass.version="{version}"' in (folder / "Dockerfile").read_text()
-          assert (folder / "LICENSE").is_file()
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              print(f"version={version}", file=out)
-          PY
-      - name: Check shell scripts
+          set -euo pipefail
+          git diff --exit-code "$BASE" -- wealthfolio/
+          if git cat-file -e "$BASE:release/wealthfolio/current.json" 2>/dev/null; then
+            git diff --exit-code "$BASE" -- release/wealthfolio/current.json
+          fi
+      - name: Validate staged metadata and release sequencing
+        id: plan
         run: |
-          shellcheck wealthfolio/run.sh wealthfolio/smoke-test.sh
-          sh -n wealthfolio/run.sh
-          bash -n wealthfolio/smoke-test.sh
+          set -euo pipefail
+          plan="$(python scripts/wealthfolio-release/release.py plan)"
+          echo "$plan"
+          jq -r 'to_entries[] | "\(.key)=\(.value)"' <<< "$plan" >> "$GITHUB_OUTPUT"
+          python -m unittest discover -s scripts/wealthfolio-release -p 'test_*.py' -v
+      - name: Check staged shell scripts
+        run: |
+          shellcheck release/wealthfolio/run.sh release/wealthfolio/smoke-test.sh
+          sh -n release/wealthfolio/run.sh
+          bash -n release/wealthfolio/smoke-test.sh
+
+  verify-live:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      IMAGE: ghcr.io/ferrynl/wealthfolio-addon
+      VERSION: ${{ needs.validate.outputs.live_version }}
+      DIGEST: ${{ needs.validate.outputs.live_digest }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Verify the current version is still anonymously installable
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
+        run: |
+          set -euo pipefail
+          mkdir -p "$DOCKER_CONFIG"
+          actual="$(docker buildx imagetools inspect "$IMAGE:$VERSION" | sed -n 's/^Digest:[[:space:]]*//p' | head -1)"
+          test "$actual" = "$DIGEST"
+          docker pull --platform "linux/$ARCH" "$IMAGE:$VERSION@$DIGEST"
+          test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE:$VERSION@$DIGEST")" = "$ARCH"
+          test "$(docker image inspect -f '{{index .Config.Labels "io.hass.version"}}' "$IMAGE:$VERSION@$DIGEST")" = "$VERSION"
 
   build-test-scan:
     needs: validate
+    if: needs.validate.outputs.pending == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -66,20 +100,36 @@ jobs:
           - runner: ubuntu-24.04-arm
             architecture: arm64
     runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
     env:
       IMAGE: ghcr.io/ferrynl/wealthfolio-addon
       VERSION: ${{ needs.validate.outputs.version }}
       ARCH: ${{ matrix.architecture }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Build native Docker image
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build native staged Docker image
         run: |
-          docker build --pull --tag "$IMAGE:test-$ARCH" wealthfolio
+          set -euo pipefail
+          docker build --pull --tag "$IMAGE:test-$ARCH" release/wealthfolio
           test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE:test-$ARCH")" = "$ARCH"
-      - name: Smoke test authentication and persistence
-        run: bash wealthfolio/smoke-test.sh "$IMAGE:test-$ARCH"
+          test "$(docker image inspect -f '{{index .Config.Labels "io.hass.version"}}' "$IMAGE:test-$ARCH")" = "$VERSION"
+      - name: Test Ingress gateway policy inside the native image
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint python3             -v "$PWD/release/wealthfolio/ingress:/tests:ro" -w /tests             "$IMAGE:test-$ARCH" -B -m unittest -v
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install locked browser test tooling
+        working-directory: tools/wealthfolio-configurator
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npx --no-install playwright install --with-deps chromium --only-shell
+      - name: Smoke test authentication, browser Ingress and persistence
+        run: bash release/wealthfolio/smoke-test.sh "$IMAGE:test-$ARCH"
       - name: Generate software bill of materials
         uses: anchore/sbom-action@57aae528053a48a3f6235f2d9461b05fbcb7366d # v0.23.1
         with:
@@ -100,22 +150,26 @@ jobs:
           path: ${{ steps.scan.outputs.json }}
       - name: Export the exact tested image (main only)
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: docker save "$IMAGE:test-$ARCH" | gzip > "wealthfolio-$ARCH.tar.gz"
+        run: |
+          set -euo pipefail
+          docker save "$IMAGE:test-$ARCH" | gzip > "wealthfolio-$ARCH.tar.gz"
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
           name: wealthfolio-image-${{ matrix.architecture }}
           path: wealthfolio-${{ matrix.architecture }}.tar.gz
           compression-level: 0
-          retention-days: 1
+          retention-days: 7
 
   publish:
-    needs: [validate, build-test-scan]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [validate, verify-live, build-test-scan]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.validate.outputs.pending == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
     env:
       IMAGE: ghcr.io/ferrynl/wealthfolio-addon
       VERSION: ${{ needs.validate.outputs.version }}
@@ -130,23 +184,98 @@ jobs:
         with:
           pattern: wealthfolio-image-*
           merge-multiple: true
-      - name: Load and push the verified native images
+      - name: Load and push the verified native images to unique staging tags
         run: |
+          set -euo pipefail
           for arch in amd64 arm64; do
             docker load -i "wealthfolio-$arch.tar.gz"
             test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE:test-$arch")" = "$arch"
-            staging="$IMAGE:ci-$GITHUB_SHA-$arch"
+            staging="$IMAGE:ci-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$arch"
             docker tag "$IMAGE:test-$arch" "$staging"
             docker push "$staging"
           done
-      - name: Publish multi-architecture manifest after both security gates
+      - name: Publish new immutable version only after registry proves tag absent
+        id: manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+          token="$(curl --fail --silent --show-error --user "$GITHUB_ACTOR:$GH_TOKEN" --get https://ghcr.io/token \
+            --data-urlencode 'service=ghcr.io' --data-urlencode 'scope=repository:ferrynl/wealthfolio-addon:pull' | jq -er '.token')"
+          echo "::add-mask::$token"
+          status="$(curl --silent --show-error --head -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "https://ghcr.io/v2/ferrynl/wealthfolio-addon/manifests/$VERSION")"
+          if [[ "$status" != 404 ]]; then
+            echo "Refusing to overwrite an existing or unverifiable version (registry HTTP $status)." >&2
+            exit 1
+          fi
           docker buildx imagetools create -t "$IMAGE:$VERSION" \
-            "$IMAGE:ci-$GITHUB_SHA-amd64" "$IMAGE:ci-$GITHUB_SHA-arm64"
-      - name: Verify the actual public image and both architectures
+            "$IMAGE:ci-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-amd64" \
+            "$IMAGE:ci-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-arm64"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" | sed -n 's/^Digest:[[:space:]]*//p' | head -1)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  verify-public:
+    needs: [validate, publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      IMAGE: ghcr.io/ferrynl/wealthfolio-addon
+      VERSION: ${{ needs.validate.outputs.version }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Verify manifest and actual anonymous native pull against tested digest
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
         run: |
-          docker logout ghcr.io
-          docker buildx imagetools inspect --raw "$IMAGE:$VERSION" | jq -e '
+          set -euo pipefail
+          mkdir -p "$DOCKER_CONFIG"
+          actual="$(docker buildx imagetools inspect "$IMAGE:$VERSION" | sed -n 's/^Digest:[[:space:]]*//p' | head -1)"
+          test "$actual" = "$DIGEST"
+          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | jq -e '
             [.manifests[] | select(.platform.os == "linux") | .platform.architecture] | unique == ["amd64","arm64"]'
-          docker pull --platform linux/amd64 "$IMAGE:$VERSION"
-          docker pull --platform linux/arm64 "$IMAGE:$VERSION"
+          docker pull --platform "linux/$ARCH" "$IMAGE:$VERSION@$DIGEST"
+          test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE:$VERSION@$DIGEST")" = "$ARCH"
+          test "$(docker image inspect -f '{{index .Config.Labels "io.hass.version"}}' "$IMAGE:$VERSION@$DIGEST")" = "$VERSION"
+
+  promote:
+    needs: [validate, publish, verify-public]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.validate.outputs.pending == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Atomically promote only the tested candidate; reject concurrent release changes
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$GITHUB_SHA" HEAD -- wealthfolio/ release/wealthfolio/ scripts/wealthfolio-release/ .github/workflows/wealthfolio-addon.yml
+          mkdir -p "$DOCKER_CONFIG"
+          actual="$(docker buildx imagetools inspect "ghcr.io/ferrynl/wealthfolio-addon:$VERSION" | sed -n 's/^Digest:[[:space:]]*//p' | head -1)"
+          test "$actual" = "$DIGEST"
+          python scripts/wealthfolio-release/release.py promote --version "$VERSION" --digest "$DIGEST" --source "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID"
+          git add wealthfolio/ release/wealthfolio/current.json
+          git diff --cached --quiet && exit 1
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "release(wealthfolio): promote verified $VERSION ($DIGEST)"
+          git push origin HEAD:main
