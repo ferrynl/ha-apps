@@ -20,7 +20,8 @@ permissions:
 
 concurrency:
   group: wealthfolio-addon-${{ github.ref }}
-  cancel-in-progress: false
+  # A newer PR revision supersedes stale validation; never cancel a main release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate:
