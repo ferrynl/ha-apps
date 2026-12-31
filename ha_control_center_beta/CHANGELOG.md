@@ -1,3 +1,8 @@
+# 1.0.13
+
+- Show disk model, firmware, protocol and SMART capability independently from health readings; retain usable readings when optional SMART logs are unsupported.
+- Keep serial numbers and raw SMART output private; retry known ATA/NVMe protocols with a fixed read-only command.
+
 # 1.0.12
 
 - Show missing traffic observation dates without treating them as zero.
