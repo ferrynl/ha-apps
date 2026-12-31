@@ -57,7 +57,7 @@ unset key_text
 
 unset WF_SECRET_KEY
 export WF_SECRET_KEY_FILE="$key_file"
-export WF_LISTEN_ADDR="0.0.0.0:8088"
+export WF_LISTEN_ADDR="127.0.0.1:8088"
 export WF_DATA_DIR="$data"
 export WF_DB_PATH="$data/wealthfolio.db"
 export WF_AUTH_REQUIRED="true"
@@ -66,4 +66,4 @@ export WF_CORS_ALLOW_ORIGINS="$cors_origins"
 export WF_COOKIE_SECURE="auto"
 export WF_MCP_ENABLED="false"
 
-exec su-exec 1000:1000 /usr/local/bin/wealthfolio-server
+exec su-exec 1000:1000 python3 /opt/wealthfolio-ingress/start.py

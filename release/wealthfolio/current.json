@@ -1,7 +1,7 @@
 {
-  "version": "3.14.1",
+  "version": "3.14.2",
   "image": "ghcr.io/ferrynl/wealthfolio-addon",
-  "digest": "sha256:ddbf1a954aea00e91731b305577a464a8f24885ce6091b9c36df35a7650f4895",
-  "source_commit": "a03cbabd1491b2540d182bffea47e88a5ae96026",
-  "workflow_run": "52471211497"
+  "digest": "sha256:e600e088c94a7f50c20d18c1f2bbcdef5e234599171b2e884c01c67def5f5b9e",
+  "source_commit": "26678408551d55fb6ea6bda15aab30a9963fe1c8",
+  "workflow_run": "52940114796"
 }
