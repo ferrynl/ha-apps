@@ -13,8 +13,7 @@ const ts = require("typescript");
 const frontend = path.join(root, "apps/frontend");
 const publicDir = path.join(frontend, "public");
 const publicEntries = fs.readdirSync(publicDir, { withFileTypes: true });
-const helper = path.join(frontend, "src/ha-ingress-path.ts");
-fs.writeFileSync(helper, `// HA wrapper source adaptation.
+const helperSource = `// HA wrapper source adaptation.
 export function haIngressBase(): string {
   if (typeof window === "undefined") return "";
   return window.location.pathname.match(/^\\/api\\/hassio_ingress\\/[A-Za-z0-9_-]+(?=\\/|$)/)?.[0] ?? "";
@@ -22,7 +21,7 @@ export function haIngressBase(): string {
 export function haIngressPath(value: string): string {
   return haIngressBase() + value;
 }
-`);
+`;
 function edit(rel, from, to) {
   const file = path.join(frontend, rel);
   const s = fs.readFileSync(file, "utf8");
@@ -51,10 +50,10 @@ function isScoped(value) {
     e.isDirectory() ? value.startsWith("/" + e.name + "/") : value === "/" + e.name);
 }
 const changed = [];
-function walk(dir) {
+function walk(dir, helper) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) { if (!["test", "__tests__", "__fixtures__"].includes(entry.name)) walk(file); continue; }
+    if (entry.isDirectory()) { if (!["test", "__tests__", "__fixtures__"].includes(entry.name)) walk(file, helper); continue; }
     if (!/\.[jt]sx?$/.test(entry.name) || /\.(test|spec|d)\.[jt]sx?$/.test(entry.name) || file === helper) continue;
     const source = fs.readFileSync(file, "utf8");
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
@@ -90,7 +89,14 @@ function walk(dir) {
     changed.push([path.relative(root,file), edits.length]);
   }
 }
-for (const dir of ["apps/frontend/src", "packages/ui/src", "packages/addon-sdk/src"]) walk(path.join(root,dir));
+// Each workspace compiles independently, so imports must remain under its own rootDir.
+for (const dir of ["apps/frontend/src", "packages/ui/src", "packages/addon-sdk/src"]) {
+  const sourceRoot = path.join(root, dir);
+  const localHelper = path.join(sourceRoot, "ha-ingress-path.ts");
+  if (fs.existsSync(localHelper)) throw new Error("Unexpected existing helper " + localHelper);
+  fs.writeFileSync(localHelper, helperSource);
+  walk(sourceRoot, localHelper);
+}
 for (const required of ["apps/frontend/src/adapters/web/core.ts", "apps/frontend/src/context/auth-context.tsx",
   "apps/frontend/src/features/profiles/api.ts"]) {
   if (!changed.some(([file])=>file===required)) throw new Error("Required URL migration missing: " + required);
