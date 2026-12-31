@@ -1,3 +1,7 @@
+# 1.0.14
+
+- Align with the tested and scanned Home Control Center 1.0.14 publication. Existing mappings and permissions remain unchanged.
+
 # 1.0.13
 
 - Align with the tested and scanned 1.0.13 images. Existing mappings and permissions remain unchanged.

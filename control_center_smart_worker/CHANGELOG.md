@@ -1,3 +1,7 @@
+# 1.0.14
+
+- Preserve the independent ATA/NVMe hardware hint when smartctl reports SCSI without health metrics. Keep one bounded read-only retry; actual physical metrics still require HAOS verification.
+
 # 1.0.13
 
 - Align with the tested and scanned 1.0.13 images; improve SMART detection and preserve usable readings when optional logs are unsupported.

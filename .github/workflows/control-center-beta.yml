@@ -61,10 +61,10 @@ jobs:
           test "$template" = 'ghcr.io/ferrynl/ha-control-center-{arch}'
           for arch in amd64 aarch64; do
             platform="$arch"
-            digest='sha256:1620eeafa4dd6d405477d41a7761822fd0877b9c4a0616ab7b9591e85efaa7f7'
+            digest='sha256:16af438a8c453934a18741e77ba030053fda7eb1abba95cb86041b32d82f9ab1'
             if [[ "$arch" == aarch64 ]]; then
               platform=arm64
-              digest='sha256:a5e6e7e111857968e35ee0eacae048ef89d604c8c482bf36c5fbde00c18ce0bf'
+              digest='sha256:274b0728c2c1f43a0832a88ff30709ad7fe9ceadd0b94c1438b3e3ff6b635371'
             fi
             image="${template/\{arch\}/$arch}:$version"
             docker pull --platform "linux/$platform" "$image"
@@ -90,21 +90,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$DOCKER_CONFIG"
-          source_sha=b5f15b730aaaa78caec19e2793843d6a5dd7af73
+          source_sha=b86049113ffaeaed281a8e94e273f78ed0c5ca80
           for worker in smart database; do
             config="control_center_${worker}_worker/config.yaml"
             version="$(sed -nE 's/^version: "([^"]+)"$/\1/p' "$config")"
             template="$(sed -n 's/^image: //p' "$config")"
-            test "$version" = "1.0.13"
+            test "$version" = "1.0.14"
             test "$template" = "ghcr.io/ferrynl/ha-control-center-${worker}-worker-{arch}"
             for arch in amd64 aarch64; do
               platform="$arch"
               if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
               case "$worker:$arch" in
-                smart:amd64) digest=sha256:724b88149064ddd4d27547852f525fdfc2654045ee8832c4c0a3a53a9f220518 ;;
-                smart:aarch64) digest=sha256:66cabfc0cc4441a632a3bae2bd44c4fbc8e660e1971cad02c5927f0567e938d5 ;;
-                database:amd64) digest=sha256:6a0702466f192dcea8d1832ed410795e4eaa54d1179cf553fb15bd84f84755dc ;;
-                database:aarch64) digest=sha256:4c3eeb5d97b6d355f087b36f7cd399828602db801951bdced14c53b3b5e2302a ;;
+                smart:amd64) digest=sha256:9d0c74e561f0463217ad12186ec6a873f007f12f4cc3b1ae015dfe2871037782 ;;
+                smart:aarch64) digest=sha256:16b582c65964dba449b1ed7377e9a5863f9541d90f83fe050cd773cca64eec8d ;;
+                database:amd64) digest=sha256:c424f5ba9fccf618dcf851bc8ba2eeb269296dc352d7e9eddbb0f58c8c658118 ;;
+                database:aarch64) digest=sha256:49ecb69a906b25a21e8c9d85070b462adf2bba464cba426bf6be92f7a126ea3d ;;
               esac
               image="${template/\{arch\}/$arch}:$version"
               docker pull --platform "linux/$platform" "$image"

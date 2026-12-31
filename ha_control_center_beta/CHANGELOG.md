@@ -1,3 +1,7 @@
+# 1.0.14
+
+- Correct the SMART worker fallback when an ATA/SATA SSD is auto-detected as SCSI: retain the independent hardware hint and perform one bounded, read-only ATA retry when appropriate. No additional permissions or disk writes.
+
 # 1.0.13
 
 - Show disk model, firmware, protocol and SMART capability independently from health readings; retain usable readings when optional SMART logs are unsupported.
