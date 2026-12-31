@@ -5,6 +5,8 @@ on:
       - 'ha_control_center_beta/**'
       - 'ha_control_center_zyxel_beta/**'
       - 'control_center_traffic_worker/**'
+      - 'control_center_smart_worker/**'
+      - 'control_center_database_worker/**'
       - '.github/workflows/control-center-beta.yml'
   workflow_dispatch:
 permissions:
@@ -59,10 +61,10 @@ jobs:
           test "$template" = 'ghcr.io/ferrynl/ha-control-center-{arch}'
           for arch in amd64 aarch64; do
             platform="$arch"
-            digest='sha256:8cf31037733621e75a1f3b53376adb75f551c84ad8612f8422691ebbebb4da30'
+            digest='sha256:d9f56cea435b123bb7597838eedb349fbe9233039c1cb8925ae5bce47d0411f0'
             if [[ "$arch" == aarch64 ]]; then
               platform=arm64
-              digest='sha256:1636203129f163b6f152bda76dae534bb4747a1ca2f7ab868aa0780b8652858d'
+              digest='sha256:425332a035e5746ea986b0f8f03f395a9926d5ed944b68496c8ed4b4e8a29f04'
             fi
             image="${template/\{arch\}/$arch}:$version"
             docker pull --platform "linux/$platform" "$image"
@@ -80,6 +82,39 @@ jobs:
               docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
                 "control-center-traffic-test:$arch" --help
             fi
+          done
+
+      - name: Pull and verify both public SMART and database worker images
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/anonymous-docker
+        run: |
+          set -euo pipefail
+          mkdir -p "$DOCKER_CONFIG"
+          source_sha=b1328c980466165b54114e2e450e627c897169d6
+          for worker in smart database; do
+            config="control_center_${worker}_worker/config.yaml"
+            version="$(sed -nE 's/^version: "([^"]+)"$/\1/p' "$config")"
+            template="$(sed -n 's/^image: //p' "$config")"
+            test "$version" = "1.0.12"
+            test "$template" = "ghcr.io/ferrynl/ha-control-center-${worker}-worker-{arch}"
+            for arch in amd64 aarch64; do
+              platform="$arch"
+              if [[ "$arch" == aarch64 ]]; then platform=arm64; fi
+              case "$worker:$arch" in
+                smart:amd64) digest=sha256:78cfeebf64dc8a4e5244c515e05c304f6397a036c9e9f1cf07717f49002e4f05 ;;
+                smart:aarch64) digest=sha256:9b626ce7009818f1c97c6f54b916e2e8c96c6ed2e8d4c6bf1cc3576005d71222 ;;
+                database:amd64) digest=sha256:bdbd280f7b4b9387dc94cd2aee4764323d8a5d4f53d4c4fd2c968a89ef962c48 ;;
+                database:aarch64) digest=sha256:113dc4bb8641c7d18708ac1470fa6eaa312bfbe548b85a7c207b21314867f2df ;;
+              esac
+              image="${template/\{arch\}/$arch}:$version"
+              docker pull --platform "linux/$platform" "$image"
+              test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$platform"
+              test "$(docker image inspect --format '{{index .Config.Labels "io.hass.arch"}}' "$image")" = "$arch"
+              test "$(docker image inspect --format '{{index .Config.Labels "io.hass.version"}}' "$image")" = "$version"
+              test "$(docker image inspect --format '{{index .Config.Labels "io.hass.type"}}' "$image")" = app
+              test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "$source_sha"
+              docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -Fx "${image%:*}@$digest"
+            done
           done
 
       - name: Verify app and IP collection in the main image

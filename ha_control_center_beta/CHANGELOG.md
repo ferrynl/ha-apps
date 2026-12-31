@@ -1,3 +1,10 @@
+# 1.0.12
+
+- Show missing traffic observation dates without treating them as zero.
+- Improve OpenWrt WAN/device collection errors and bounded retries; preserve existing history.
+- Add on-demand HA modem sensor discovery and paired counter validation, plus rate-limited router/modem collection refresh.
+- Improve collector diagnostics and persistence error reporting.
+
 # 1.0.11
 
 - Read supported Zyxel WAN counters directly, with a connection test and optional certificate fingerprint.
