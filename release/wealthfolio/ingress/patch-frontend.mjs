@@ -44,6 +44,14 @@ manifest.start_url = "./";
 manifest.scope = "./";
 for (const icon of manifest.icons) icon.src = icon.src.replace(/^\//, "./");
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+// Files under Vite public/ are copied unchanged; scope the pre-mount CSS assets too.
+const splashPath = path.join(publicDir, "splash.css");
+const splash = fs.readFileSync(splashPath, "utf8");
+const logoUrl = 'url("/logo-gold.png")';
+if (splash.split(logoUrl).length !== 3) throw new Error("Unexpected splash logo references");
+if (!fs.existsSync(path.join(publicDir, "logo-gold.png"))) throw new Error("Missing splash logo");
+fs.writeFileSync(splashPath, splash.replaceAll(logoUrl, 'url("./logo-gold.png")'));
+
 
 function isScoped(value) {
   return /^\/api(?:\/|$)/.test(value) || publicEntries.some(e =>
