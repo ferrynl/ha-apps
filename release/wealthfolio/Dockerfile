@@ -101,7 +101,9 @@ RUN git apply --check /tmp/dependencies.patch && git apply /tmp/dependencies.pat
 ENV CI=1 BUILD_TARGET=web
 RUN npm install -g "$(node -p "require('./package.json').packageManager")" && pnpm install --frozen-lockfile && pnpm audit --prod --audit-level high
 RUN node /tmp/patch-frontend.mjs /src && pnpm --filter frontend... build
+# Stage 1 is the exact official upstream server image; stage 2 is the HA runtime.
 FROM wealthfolio/wealthfolio:3.14.1
+FROM ubuntu:24.04
 LABEL org.opencontainers.image.title="Wealthfolio for Home Assistant" \
       org.opencontainers.image.source="https://github.com/ferrynl/ha-apps" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
@@ -111,26 +113,35 @@ LABEL org.opencontainers.image.title="Wealthfolio for Home Assistant" \
 USER root
 COPY <<'PYTHON_LOCK' /tmp/wealthfolio-ingress-requirements.lock
 aiohappyeyeballs==2.7.1 --hash=sha256:9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472
-aiohttp==3.14.5 --hash=sha256:09ec102b4b8c9a920275733bbc11fdbb615efe6f9231a06007c0218d336fb77a --hash=sha256:a95529a92a446db351675f4aab518feaf5e99842f63f5dd17160c2b74f382db3
+aiohttp==3.14.5 --hash=sha256:20f085697d7e911f1f73c43ed03fafbed1e7121797e2eb5428efa80398060584 --hash=sha256:abfda5cb094a829f7bc25216a32f7db2e85cc65bd59910f8e7b40b3d9b224764
 aiosignal==1.4.0 --hash=sha256:053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e
 attrs==26.1.0 --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
-frozenlist==1.8.0 --hash=sha256:073f8bf8becba60aa931eb3bc420b217bb7d5b8f4750e6f8b3be7f3da85d38b7 --hash=sha256:2f05983daecab868a31e1da44462873306d3cbfd76d1f0b5b69c473d21dbb128
+frozenlist==1.8.0 --hash=sha256:494a5952b1c597ba44e0e78113a7266e656b9794eec897b19ead706bd7074383 --hash=sha256:96f423a119f4777a4a056b66ce11527366a8bb92f54e541ade21f2374433f6d4
 idna==3.22 --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
-multidict==6.9.1 --hash=sha256:6b7e54fd883671d1a8810704851c044b7173287c552b9f5c3d9e0eb9f00ae194 --hash=sha256:7814bbee202acd3bd240204c17d8b87a4c48c81064fd8674dbe527d94d5a4290
-propcache==0.5.4 --hash=sha256:9fb0a5be8d9aa213150e8d8148a42aca4984b285bcad1e69587dc4298edd929b --hash=sha256:bee7d3aed13d56f54e681df38c3a23031bc9e3863f687d9d598825c9146acd7d
-yarl==1.25.1 --hash=sha256:90c30ed53546da833c700115c0064c22120d1b1560f474699fd31f22dd668233 --hash=sha256:9d6ed3d17bccce4c05343e1ca8da13bc5c02c812a4e7282ddd05e8769322d3fc
+multidict==6.9.1 --hash=sha256:35fc236507fb1b3138f0af5ecd5f94ed752d4d6d826248eae425f86204013eea --hash=sha256:976fd7689d69ec78d67d31d38d396d8adb562f7e8368279f76aed4aa451fa06d
+propcache==0.5.4 --hash=sha256:2814ecd8e818f487bee4b0f921bc4d1c176cc5fc71ac0f072d0fa67eda4ac14b --hash=sha256:60a64cbccaa11b7760ce705a14ada17ba459e7ca9f23ba587eb013821032d7ef
+typing-extensions==4.16.0 --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+yarl==1.25.1 --hash=sha256:4d781294bb815ecb5ea57ff6bbf8038e0a31a95fdf3e1788f66e0dc100d64b58 --hash=sha256:c6f117789d22dce188e5754e8bc65b7e6ebf8cb73963b9fa761f672a5883769d
 PYTHON_LOCK
-RUN apk upgrade --no-cache && apk add --no-cache jq su-exec argon2 python3 \
-    && apk add --no-cache --virtual .wf-python-installer py3-pip \
-    && python3 -m venv --without-pip /opt/wealthfolio-venv \
-    && python3 -m pip --python /opt/wealthfolio-venv install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/wealthfolio-ingress-requirements.lock \
-    && python3 -m pip --python /opt/wealthfolio-venv check \
-    && apk del .wf-python-installer \
-    && rm -rf /app/dist /tmp/wealthfolio-ingress-requirements.lock
+# Keep the server binary unchanged; use a maintained LTS runtime and verified Python wheels.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends jq gosu argon2 python3 python3-venv ca-certificates musl \
+    && ln -s "$(command -v gosu)" /usr/local/bin/su-exec \
+    && if ! getent group 1000 >/dev/null; then groupadd -g 1000 wealthfolio; fi \
+    && if ! getent passwd 1000 >/dev/null; then useradd -u 1000 -g 1000 -M -s /usr/sbin/nologin wealthfolio; fi \
+    && mkdir -p /data && chown 1000:1000 /data \
+    && python3 -m venv /opt/wealthfolio-venv \
+    && /opt/wealthfolio-venv/bin/python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/wealthfolio-ingress-requirements.lock \
+    && /opt/wealthfolio-venv/bin/python -m pip check \
+    && /opt/wealthfolio-venv/bin/python -m pip uninstall -y pip setuptools \
+    && apt-get purge -y python3-venv && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/* /tmp/wealthfolio-ingress-requirements.lock
 ENV PATH="/opt/wealthfolio-venv/bin:${PATH}"
+COPY --from=1 /usr/local/bin/wealthfolio-server /usr/local/bin/wealthfolio-server
 COPY --from=frontend /src/dist /app/dist
 COPY ingress/gateway.py ingress/start.py /opt/wealthfolio-ingress/
 COPY --chmod=0755 run.sh /run.sh
 WORKDIR /app
+VOLUME ["/data"]
 EXPOSE 8099
 ENTRYPOINT ["/run.sh"]
