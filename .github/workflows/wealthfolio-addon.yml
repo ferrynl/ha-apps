@@ -115,7 +115,21 @@ jobs:
           docker build --pull --tag "$IMAGE:test-$ARCH" release/wealthfolio
           test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE:test-$ARCH")" = "$ARCH"
           test "$(docker image inspect -f '{{index .Config.Labels "io.hass.version"}}' "$IMAGE:test-$ARCH")" = "$VERSION"
-      - name: Smoke test authentication and persistence
+      - name: Test Ingress gateway policy inside the native image
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint python3             -v "$PWD/release/wealthfolio/ingress:/tests:ro" -w /tests             "$IMAGE:test-$ARCH" -B -m unittest -v
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install locked browser test tooling
+        working-directory: tools/wealthfolio-configurator
+        run: |
+          npm ci --ignore-scripts
+          npm audit --audit-level=high
+          npx --no-install playwright install --with-deps chromium --only-shell
+      - name: Smoke test authentication, browser Ingress and persistence
         run: bash release/wealthfolio/smoke-test.sh "$IMAGE:test-$ARCH"
       - name: Generate software bill of materials
         uses: anchore/sbom-action@57aae528053a48a3f6235f2d9461b05fbcb7366d # v0.23.1

@@ -1,5 +1,5 @@
 name: Wealthfolio
-version: "3.14.1"
+version: "3.14.2"
 slug: wealthfolio
 description: >-
   Zelf-gehoste portefeuilletracker voor beleggingen, vermogen en financiële planning.
@@ -14,13 +14,10 @@ boot: auto
 init: true
 timeout: 60
 apparmor: true
-ingress: false
-webui: "http://[HOST]:[PORT:8088]"
-watchdog: "http://[HOST]:[PORT:8088]/api/v1/healthz"
-ports:
-  8088/tcp: null
-ports_description:
-  8088/tcp: Wealthfolio webinterface (enable only on a trusted LAN or behind HTTPS)
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:chart-line
+panel_title: Wealthfolio
 options:
   password: ""
   auth_password_hash: ""

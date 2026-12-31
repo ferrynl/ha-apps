@@ -2,9 +2,9 @@
 
 The live Home Assistant listing is `wealthfolio/`. Do not edit that directory for releases: it is promoted only after the registry release passes. This directory uses `candidate.yaml` instead of `config.yaml` so Supervisor cannot discover it as another app.
 
-1. Copy the current release inputs here, update candidate metadata, the upstream Docker tag and image labels to the next version, changelog, documentation, and runtime/smoke tests if necessary. Keep the existing app slug and supported architectures.
+1. Copy the current release inputs here, update candidate metadata and wrapper image labels to the next version (the upstream source/image version is separately pinned for Ingress), changelog, documentation, and runtime/smoke tests if necessary. Keep the existing app slug and supported architectures.
 2. Open a PR. The workflow checks release metadata, immutable versions, promotion regression tests, current anonymous pulls, and (for a new candidate) native build, runtime tests, SBOM and high/critical vulnerability gates. PRs cannot publish anything.
-3. Only merge a green PR. The main workflow rebuilds, scans and publishes the exact tested native images to unique staging tags, then creates the new version manifest only if GHCR reports HTTP 404. Any other status fails closed. It never replaces an existing version.
+3. Only merge a green PR after real Home Assistant acceptance of the Ingress candidate. The main workflow rebuilds, scans and publishes the exact tested native images to unique staging tags, then creates the new version manifest only if GHCR reports HTTP 404. Any other status fails closed. It never replaces an existing version.
 4. Two separate native jobs with clean anonymous Docker configurations verify the published manifest digest, pull their platform, and check version and architecture. Only then does the final job atomically commit the exact staged app files and `current.json` receipt to main.
 5. The receipt contains the public version/digest, source commit and run ID. The current version remains unchanged if any pre-promotion step fails. A no-op candidate does not rebuild or publish anything.
 

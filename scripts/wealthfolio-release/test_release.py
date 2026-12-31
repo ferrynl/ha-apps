@@ -19,9 +19,14 @@ class ReleaseTest(unittest.TestCase):
         self.live = self.root / "wealthfolio"
         self.stage = self.root / "release/wealthfolio"
         self.original = self.snapshot()
+        self.ingress_candidate = release.plan(self.root)
+        self.saved_candidate = self.stage / "candidate.yaml"
+        self.saved_config = self.saved_candidate.read_text()
+        self.saved_docker = (self.stage / "Dockerfile").read_text()
+        self.candidate_core = {name: release.stage_path(self.root, name).read_bytes() for name in release.FILES}
         # The fixture must start at the actual currently live release. In a pending candidate,
         # reset staging to live for tests so a real candidate doesn't alter test assumptions.
-        for filename in release.FILES:
+        for filename in release.release_files(release.read_config(self.live / "config.yaml")):
             shutil.copyfile(self.live / filename, release.stage_path(self.root, filename))
         self.old = release.plan(self.root)["version"]
         major, minor, patch = release.version(self.old)
@@ -37,6 +42,29 @@ class ReleaseTest(unittest.TestCase):
         for name in ("config.yaml", "Dockerfile", "CHANGELOG.md", "DOCS.md", "README.md"):
             path = release.stage_path(self.root, name)
             path.write_text(path.read_text().replace(self.old, self.new))
+
+    def test_ingress_candidate_and_no_public_port(self):
+        if not self.ingress_candidate["pending"]:
+            self.skipTest("No pending Ingress release")
+        self.saved_candidate.write_text(self.saved_config)
+        (self.stage / "Dockerfile").write_text(self.saved_docker)
+        self.assertTrue(release.plan(self.root)["pending"])
+        self.assertEqual(self.original, self.snapshot())
+        self.saved_candidate.write_text(self.saved_config + '\nports:\n  8088/tcp: 8088\n')
+        with self.assertRaises(ValueError):
+            release.plan(self.root)
+
+    def test_real_ingress_candidate_promotion(self):
+        if not self.ingress_candidate["pending"]:
+            self.skipTest("No pending Ingress release")
+        for name, content in self.candidate_core.items():
+            release.stage_path(self.root, name).write_bytes(content)
+        state = release.plan(self.root)
+        release.promote(self.root, state["version"], "sha256:" + "d"*64, "b"*40, "123")
+        self.assertFalse(release.plan(self.root)["pending"])
+        self.assertTrue(release.read_config(self.live / "config.yaml")["ingress"])
+        for name in release.INGRESS_FILES:
+            self.assertEqual((self.live / name).read_bytes(), release.stage_path(self.root, name).read_bytes())
 
     def test_current_noop(self):
         self.assertFalse(release.plan(self.root)["pending"])
