@@ -1,3 +1,8 @@
+# 1.0.12
+
+- Align with the tested and scanned Home Control Center 1.0.12 images on both architectures. Existing app mappings and permissions remain unchanged.
+- Real HAOS hardware/database acceptance is still required.
+
 # 1.0.4
 
 - Collect SQLite and local PostgreSQL file sizes from read-only app configuration directories.
