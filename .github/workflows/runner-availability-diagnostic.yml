@@ -1,0 +1,19 @@
+name: Runner availability diagnostic (temporary)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/runner-availability-diagnostic.yml'
+permissions: {}
+jobs:
+  runner-probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 2
+    steps:
+      - name: Confirm runner execution
+        run: |
+          echo "Runner assigned"
+          uname -m
