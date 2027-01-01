@@ -13,12 +13,13 @@ Voeg één keer [deze repository](https://github.com/ferrynl/ha-apps) toe aan de
 | Home Invest | [Handleiding](portfolio/DOCS.md) |
 | Wealthfolio | [Zelfstandige portefeuilletracker](wealthfolio/DOCS.md) · [Offline configuratiegenerator (NL/EN)](tools/wealthfolio-configurator/README.md) |
 | Home Control Center | [Stabiele uitgave](ha_control_center_beta/DOCS.md) |
-| Home Control Center (Zyxel Beta) | [Aparte testapp voor directe Zyxel-metingen](ha_control_center_zyxel_beta/DOCS.md) |
 | HA-Bandwidth | [Handleiding](ha_bandwidth/DOCS.md) |
 | HA SEO | [Bèta voor sitebeheer en SEO-audits](ha_seo/DOCS.md) |
 | MyBanksFlow (amd64) | [Handleiding](mybanksflow/DOCS.md) |
 
 ## Overstappen vanaf een losse repository
+
+Het aparte **Home Control Center (Zyxel Beta)**-testkanaal is beëindigd. Directe Zyxel-metingen zijn sinds stable 1.0.11 beschikbaar in [Home Control Center](ha_control_center_beta/DOCS.md). Volg de [migratie-instructies](ha_control_center_zyxel_beta/DOCS.md) als je de oude testapp nog geïnstalleerd hebt; verwijder niets voordat je je gegevens hebt veiliggesteld.
 
 Home Assistant behandelt dezelfde app uit deze repository als een aparte installatie. Maak eerst een back-up van de oude app en exporteer waar mogelijk je appgegevens. Stop de oude app voordat je de nieuwe start om poortconflicten te voorkomen. Controleer de instellingen en gegevens in de nieuwe installatie voordat je de oude app of repository verwijdert.
 
