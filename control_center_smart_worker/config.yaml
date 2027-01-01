@@ -12,6 +12,8 @@ startup: application
 boot: manual
 init: false
 full_access: true
+privileged:
+  - SYS_RAWIO
 map:
   - type: share
     read_only: false
