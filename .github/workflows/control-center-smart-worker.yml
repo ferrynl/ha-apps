@@ -71,6 +71,13 @@ jobs:
           python - <<'PY'
           import yaml, os
           from pathlib import Path
+          smart = yaml.safe_load(Path("control_center_smart_worker/config.yaml").read_text())
+          main = yaml.safe_load(Path("ha_control_center_beta/config.yaml").read_text())
+          assert smart["privileged"] == ["SYS_RAWIO"]
+          assert smart["full_access"] is True and smart["boot"] == "manual"
+          assert not any(smart.get(k) for k in ("docker_api", "hassio_api", "host_network", "host_pid", "host_ipc", "host_dbus", "ingress"))
+          assert "SYS_RAWIO" not in (main.get("privileged") or [])
+          assert main["boot"] == "manual" and main["watchdog"] == "tcp://[HOST]:[PORT:8099]"
           config = yaml.safe_load(Path("control_center_database_worker/config.yaml").read_text())
           assert config["map"] == [
               {"type": "all_app_configs", "path": "/addon_configs", "read_only": True},
